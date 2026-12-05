@@ -56,17 +56,38 @@ android/
             quankhu/
               baove/
                 app/
+                  api/
+                    dto/
+                      BlocklistResponse.java
+                      RegisterRequest.java
+                      RegisterResponse.java
+                      UnitDto.java
+                    ApiClient.java
+                    ApiService.java
+                  data/
+                    AppDatabase.java
+                    BlockedDomain.java
+                    BlockedDomainDao.java
+                    BlocklistSyncManager.java
+                  ui/
+                    RegisterActivity.java
+                  util/
+                    Prefs.java
                   vpn/
+                    DnsPacket.java
+                    IpPacket.java
                     LocalVpnService.java
                   MainActivity.java
         keepRules/
           rules.keep
         res/
           drawable/
+            bg_spinner.xml
             ic_launcher_background.xml
             ic_launcher_foreground.xml
           layout/
             activity_main.xml
+            activity_register.xml
           mipmap-anydpi/
             ic_launcher_round.xml
             ic_launcher.xml
@@ -94,6 +115,7 @@ android/
           xml/
             backup_rules.xml
             data_extraction_rules.xml
+            network_security_config.xml
         AndroidManifest.xml
       test/
         java/
@@ -222,7 +244,16 @@ web-admin/
       client.ts
       registration.ts
     components/
+      ui/
+        Badge.tsx
+        Button.tsx
+        Card.tsx
+        Input.tsx
+        Modal.tsx
+        Spinner.tsx
       AppLayout.tsx
+    lib/
+      cn.ts
     pages/
       BlocklistPage.tsx
       Login.tsx
@@ -230,6 +261,7 @@ web-admin/
     store/
       authStore.ts
     App.tsx
+    index.css
     main.tsx
   .env.development
   .gitignore
@@ -250,512 +282,1002 @@ README.md
 <files>
 This section contains the contents of the repository's files.
 
-<file path="scripts/test-cors.ps1">
-$headers = @{
-    "Origin" = "http://localhost"
-    "Access-Control-Request-Method" = "POST"
-    "Access-Control-Request-Headers" = "content-type"
-}
-$r = Invoke-WebRequest -Uri "http://localhost:8080/api/auth/login" -Method Options -Headers $headers -UseBasicParsing
-$r.StatusCode
-$r.Headers["Access-Control-Allow-Origin"]
-$r.Headers["Access-Control-Allow-Methods"]
-</file>
+<file path="android/app/src/main/java/vn/quankhu/baove/app/api/dto/BlocklistResponse.java">
+package vn.quankhu.baove.app.api.dto;
 
-<file path="scripts/test-reg.ps1">
-# Tạo đơn đăng ký mới từ API (giả lập Android)
-$body = @{
-    fullName="Le Test"
-    serviceNumber="QN002"
-    birthDate="2001-03-20"
-    unitId=4
-    deviceBrand="Xiaomi"
-    deviceModel="Redmi Note 12"
-} | ConvertTo-Json
-$r = Invoke-RestMethod "http://localhost:8080/api/public/registrations" -Method Post `
-    -ContentType "application/json" -Body $body
-Write-Host "Tạo đơn id=$($r.registrationId), status=$($r.status)"
-</file>
+import java.util.List;
 
-<file path="web-admin/src/api/auth.ts">
-import { api } from './client'
+public class BlocklistResponse {
+    public int version;
+    public List<DomainItem> domains;
 
-export interface LoginRequest { username: string; password: string }
-export interface LoginResponse {
-  sessionToken: string
-  otpRequired: boolean
-  otpExpiresInSeconds: number
-  devOtpCode: string | null
-}
-export interface OtpVerifyResponse {
-  accessToken: string
-  tokenType: string
-  expiresInSeconds: number
-  role: string
-  fullName: string
-  mustChangePassword: boolean
-}
-export interface MeResponse {
-  id: number
-  username: string
-  fullName: string
-  rank: string | null
-  position: string | null
-  role: string
-  unitId: number | null
-}
-
-export const authApi = {
-  login: (body: LoginRequest) => api.post<LoginResponse>('/api/auth/login', body).then(r => r.data),
-  verifyOtp: (sessionToken: string, otp: string) =>
-    api.post<OtpVerifyResponse>('/api/auth/otp', { sessionToken, otp }).then(r => r.data),
-  me: () => api.get<MeResponse>('/api/auth/me').then(r => r.data),
-}
-</file>
-
-<file path="web-admin/src/api/blocklist.ts">
-import { api } from './client'
-
-export interface Proposal {
-  id: number
-  domain: string
-  category: string
-  status: string
-  proposedBy: number | null
-  proposedNote: string | null
-  versionAdded: number | null
-  createdAt: string
-}
-
-export const blocklistApi = {
-  proposals: (status?: string) =>
-    api.get<Proposal[]>('/api/admin/blocklist/proposals', { params: { status } }).then(r => r.data),
-  approve: (id: number) =>
-    api.post<Proposal>(`/api/admin/blocklist/${id}/approve`).then(r => r.data),
-  reject: (id: number) =>
-    api.post<Proposal>(`/api/admin/blocklist/${id}/reject`).then(r => r.data),
-  publicList: () => api.get<{ version: number; domains: { domain: string; category: string }[] }>('/api/public/blocklist').then(r => r.data),
-  propose: (domain: string, category: string, note: string) =>
-    api.post<Proposal>('/api/cb1/blocklist/propose', { domain, category, note }).then(r => r.data),
-}
-</file>
-
-<file path="web-admin/src/api/client.ts">
-import axios from "axios";
-
-const API = import.meta.env.VITE_API_BASE || ''
-
-export const api = axios.create({ baseURL: API })
-
-api.interceptors.request.use((config) => {
-    const jwt = localStorage.getItem('jwt')
-    if(jwt) config.headers.Authorization = `Bearer ${jwt}`
-    return config
-})
-
-api.interceptors.response.use(
-  (r) => r,
-  (err) => {
-    const status = err.response?.status
-    if (status === 401) {
-      localStorage.removeItem('jwt')
-      localStorage.removeItem('user')
-      if (window.location.pathname !== '/login') window.location.href = '/login'
+    public static class DomainItem {
+        public String domain;
+        public String category;
     }
-    return Promise.reject(err)
-  }
-)
-</file>
-
-<file path="web-admin/src/api/registration.ts">
-import { api } from './client'
-
-export interface RegistrationItem {
-  id: number
-  soldierName: string
-  serviceNumber: string
-  unitName: string
-  deviceModel: string
-  status: string
-  rosterMatch: boolean
-  createdAt: string
-  photoUrl: string | null
-}
-
-export const registrationApi = {
-  list: (status?: string) =>
-    api.get<RegistrationItem[]>('/api/cb1/registrations', { params: { status } }).then(r => r.data),
-  approve: (id: number) =>
-    api.post<RegistrationItem>(`/api/cb1/registrations/${id}/approve`).then(r => r.data),
-  reject: (id: number, reason: string) =>
-    api.post<RegistrationItem>(`/api/cb1/registrations/${id}/reject`, { reason }).then(r => r.data),
 }
 </file>
 
-<file path="web-admin/src/components/AppLayout.tsx">
-import { Layout, Menu, Button, Space, Typography } from 'antd'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { useAuthStore } from '../store/authStore'
+<file path="android/app/src/main/java/vn/quankhu/baove/app/api/dto/RegisterRequest.java">
+package vn.quankhu.baove.app.api.dto;
 
-const { Header, Content, Sider } = Layout
+public class RegisterRequest {
+    public String fullName;
+    public String serviceNumber;
+    public String birthDate;
+    public String rank;
+    public String position;
+    public Long unitId;
+    public String phone;
 
-export default function AppLayout() {
-  const nav = useNavigate()
-  const loc = useLocation()
-  const { user, logout } = useAuthStore()
+    public String deviceBrand;
+    public String deviceModel;
+    public String androidVersion;
+    public String androidId;
+    public String imei;
+    public String appVersion;
 
-  const items = [
-    { key: '/registrations', label: <Link to="/registrations">Duyệt đăng ký</Link> },
-    { key: '/blocklist', label: <Link to="/blocklist">Duyệt blocklist</Link> },
-  ]
-
-  return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Sider theme="dark">
-        <div style={{ color: 'white', padding: 20, fontWeight: 600 }}>QUÂN NHÂN</div>
-        <Menu theme="dark" mode="inline" selectedKeys={[loc.pathname]} items={items} />
-      </Sider>
-      <Layout>
-        <Header style={{ background: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Typography.Text strong>
-            {user?.fullName} — {user?.role} {user?.unitId ? `(ĐV ${user.unitId})` : ''}
-          </Typography.Text>
-          <Space>
-            <Button onClick={() => { logout(); nav('/login') }}>Đăng xuất</Button>
-          </Space>
-        </Header>
-        <Content style={{ margin: 16 }}><Outlet /></Content>
-      </Layout>
-    </Layout>
-  )
+    public String photoBase64;
 }
 </file>
 
-<file path="web-admin/src/pages/BlocklistPage.tsx">
-import { useEffect, useState } from 'react'
-import { Button, Card, Form, Input, message, Segmented, Space, Table, Tag } from 'antd'
-import { blocklistApi, type Proposal } from '../api/blocklist'
+<file path="android/app/src/main/java/vn/quankhu/baove/app/api/dto/RegisterResponse.java">
+package vn.quankhu.baove.app.api.dto;
 
-export default function BlocklistPage() {
-  const [items, setItems] = useState<Proposal[]>([])
-  const [status, setStatus] = useState('PENDING')
-  const [loading, setLoading] = useState(false)
-  const [form] = Form.useForm()
+public class RegisterResponse {
+    public Long registrationId;
+    public String status;
+    public boolean rosterMatch;
+    public String machineCode;
+    public String qrSignature;
+    public String photoUrl;
+    public String message;
+}
+</file>
 
-  const load = async (s: string) => {
-    setLoading(true)
-    try { setItems(await blocklistApi.proposals(s)) }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
-    finally { setLoading(false) }
-  }
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { load(status) }, [status])
+<file path="android/app/src/main/java/vn/quankhu/baove/app/api/dto/UnitDto.java">
+package vn.quankhu.baove.app.api.dto;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const onPropose = async (v: any) => {
-    try {
-      await blocklistApi.propose(v.domain, v.category, v.note || '')
-      message.success('Đã đề xuất')
-      form.resetFields()
-      load('PENDING')
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
-  }
+public class UnitDto {
+    public Long id;
+    public String code;
+    public String name;
+    public String level;
+    public Long parentId;
+}
+</file>
 
-  const onApprove = async (id: number) => {
-    try { const r = await blocklistApi.approve(id); message.success('Đã duyệt, version ' + r.versionAdded); load(status) }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
-  }
+<file path="android/app/src/main/java/vn/quankhu/baove/app/api/ApiClient.java">
+package vn.quankhu.baove.app.api;
 
-  const onReject = async (id: number) => {
-    try { await blocklistApi.reject(id); message.success('Đã từ chối'); load(status) }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
-  }
+import android.content.Context;
 
-  return (
-    <>
-      <Card title="Đề xuất domain mới" style={{ marginBottom: 16 }}>
-        <Form form={form} layout="inline" onFinish={onPropose}>
-          <Form.Item name="domain" rules={[{ required: true }]}><Input placeholder="domain.com" /></Form.Item>
-          <Form.Item name="category" rules={[{ required: true }]}>
-            <Input placeholder="GAMBLING / BETTING / SCAM / DRUG" />
-          </Form.Item>
-          <Form.Item name="note"><Input placeholder="Ghi chú" /></Form.Item>
-          <Button type="primary" htmlType="submit">Đề xuất</Button>
-        </Form>
-      </Card>
+import java.util.concurrent.TimeUnit;
 
-      <Card title="Duyệt blocklist" extra={
-        <Segmented value={status} onChange={(v) => setStatus(v as string)}
-          options={[{ label: 'Chờ duyệt', value: 'PENDING' }, { label: 'Đã duyệt', value: 'ACTIVE' }, { label: 'Từ chối', value: 'REJECTED' }]} />
-      }>
-        <Table<Proposal> rowKey="id" loading={loading} dataSource={items}
-          columns={[
-            { title: 'ID', dataIndex: 'id', width: 60 },
-            { title: 'Domain', dataIndex: 'domain' },
-            { title: 'Nhóm', dataIndex: 'category', render: (c) => <Tag>{c}</Tag> },
-            { title: 'Trạng thái', dataIndex: 'status', render: (s) => <Tag color={s === 'ACTIVE' ? 'green' : s === 'REJECTED' ? 'red' : 'blue'}>{s}</Tag> },
-            { title: 'Version', dataIndex: 'versionAdded', render: (v) => v ?? '—' },
-            {
-              title: 'Hành động',
-              render: (_, r) => r.status !== 'PENDING' ? '—' : (
-                <Space>
-                  <Button type="primary" size="small" onClick={() => onApprove(r.id)}>Duyệt</Button>
-                  <Button danger size="small" onClick={() => onReject(r.id)}>Từ chối</Button>
-                </Space>
-              )
+import okhttp3.OkHttpClient;
+import okhttp3.logging.HttpLoggingInterceptor;
+import retrofit2.Retrofit;
+import retrofit2.converter.gson.GsonConverterFactory;
+import vn.quankhu.baove.app.util.Prefs;
+
+public final class ApiClient {
+    private static volatile String cachedUrl;
+    private static volatile ApiService cachedService;
+
+    private ApiClient() {}
+
+    public static ApiService get(Context ctx) {
+        String url = Prefs.getBaseUrl(ctx);
+        if (url == null || url.isEmpty()) {
+            throw new IllegalStateException("Chưa cấu hình base URL");
+        }
+        if (cachedService != null && url.equals(cachedUrl)) {
+            return cachedService;
+        }
+        synchronized (ApiClient.class) {
+            if (cachedService != null && url.equals(cachedUrl)) {
+                return cachedService;
             }
-          ]} />
-      </Card>
-    </>
-  )
-}
-</file>
-
-<file path="web-admin/src/pages/Login.tsx">
-import { useState } from 'react'
-import { Button, Card, Form, Input, message, Space, Typography } from 'antd'
-import { useNavigate } from 'react-router-dom'
-import { authApi } from '../api/auth'
-import { useAuthStore } from '../store/authStore'
-
-interface LoginForm { username: string; password: string }
-interface OtpForm { otp: string }
-
-export default function Login() {
-  const nav = useNavigate()
-  const setLogin = useAuthStore((s) => s.setLogin)
-  const [step, setStep] = useState<1 | 2>(1)
-  const [username, setUsername] = useState('')
-  const [sessionToken, setSessionToken] = useState('')
-  const [devOtp, setDevOtp] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-
-  const onLogin = async (v: LoginForm) => {
-    setLoading(true)
-    try {
-      const res = await authApi.login(v)
-      setUsername(v.username)
-      setSessionToken(res.sessionToken)
-      setDevOtp(res.devOtpCode)
-      setStep(2)
-      message.success(`Nhập mã OTP${res.devOtpCode ? ` (dev: ${res.devOtpCode})` : ''}`)
-    } catch (e: unknown) {
-      const err = e as { response?: { data?: { message?: string } } }
-      message.error(err.response?.data?.message || 'Đăng nhập thất bại')
-    } finally {
-      setLoading(false)
+            HttpLoggingInterceptor log = new HttpLoggingInterceptor();
+            log.setLevel(HttpLoggingInterceptor.Level.BASIC);
+            OkHttpClient client = new OkHttpClient.Builder()
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .readTimeout(30, TimeUnit.SECONDS)
+                    .writeTimeout(30, TimeUnit.SECONDS)
+                    .addInterceptor(log)
+                    .build();
+            Retrofit rf = new Retrofit.Builder()
+                    .baseUrl(url + "/")
+                    .client(client)
+                    .addConverterFactory(GsonConverterFactory.create())
+                    .build();
+            cachedUrl = url;
+            cachedService = rf.create(ApiService.class);
+            return cachedService;
+        }
     }
-  }
 
-  const onOtp = async (v: OtpForm) => {
-    setLoading(true)
-    try {
-      const res = await authApi.verifyOtp(sessionToken, v.otp)
-      // Đặt JWT tạm để interceptor đính khi gọi /me
-      localStorage.setItem('jwt', res.accessToken)
-      const user = await authApi.me()
-      setLogin(res.accessToken, user)
-      message.success(`Xin chào ${res.fullName}`)
-      nav('/registrations', { replace: true })
-    } catch (e: unknown) {
-      localStorage.removeItem('jwt')
-      const err = e as { response?: { data?: { message?: string } } }
-      message.error(err.response?.data?.message || 'OTP sai hoặc hết hạn')
-    } finally {
-      setLoading(false)
+    public static void invalidate() {
+        cachedUrl = null;
+        cachedService = null;
     }
-  }
-
-  return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f0f2f5' }}>
-      <Card style={{ width: 400 }}>
-        <Typography.Title level={3} style={{ textAlign: 'center' }}>
-          Quản trị quân nhân
-        </Typography.Title>
-        {step === 1 && (
-          <Form<LoginForm> layout="vertical" onFinish={onLogin}>
-            <Form.Item name="username" label="Tài khoản" rules={[{ required: true }]}>
-              <Input size="large" autoComplete="username" />
-            </Form.Item>
-            <Form.Item name="password" label="Mật khẩu" rules={[{ required: true }]}>
-              <Input.Password size="large" autoComplete="current-password" />
-            </Form.Item>
-            <Button type="primary" htmlType="submit" block size="large" loading={loading}>
-              Đăng nhập
-            </Button>
-          </Form>
-        )}
-        {step === 2 && (
-          <Form<OtpForm> layout="vertical" onFinish={onOtp}>
-            <Typography.Paragraph>
-              Tài khoản: <b>{username}</b>
-              {devOtp && <> · Mã dev: <b>{devOtp}</b></>}
-            </Typography.Paragraph>
-            <Form.Item name="otp" label="Mã OTP (6 số)" rules={[{ required: true, len: 6 }]}>
-              <Input size="large" maxLength={6} inputMode="numeric" />
-            </Form.Item>
-            <Space direction="vertical" style={{ width: '100%' }}>
-              <Button type="primary" htmlType="submit" block size="large" loading={loading}>
-                Xác nhận
-              </Button>
-              <Button block onClick={() => setStep(1)}>Quay lại</Button>
-            </Space>
-          </Form>
-        )}
-      </Card>
-    </div>
-  )
 }
 </file>
 
-<file path="web-admin/src/pages/RegistrationList.tsx">
-import { useEffect, useState } from 'react'
-import { Button, Card, Input, Modal, Segmented, Space, Table, Tag, message } from 'antd'
-import { registrationApi, type RegistrationItem } from '../api/registration'
+<file path="android/app/src/main/java/vn/quankhu/baove/app/api/ApiService.java">
+package vn.quankhu.baove.app.api;
 
-export default function RegistrationList() {
-  const [items, setItems] = useState<RegistrationItem[]>([])
-  const [status, setStatus] = useState<string>('PENDING')
-  const [loading, setLoading] = useState(false)
-  const [rejecting, setRejecting] = useState<RegistrationItem | null>(null)
-  const [reason, setReason] = useState('')
+import java.util.List;
 
-  const load = async (s: string) => {
-    setLoading(true)
-    try { setItems(await registrationApi.list(s || undefined)) }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi tải') }
-    finally { setLoading(false) }
-  }
+import retrofit2.Call;
+import retrofit2.http.Body;
+import retrofit2.http.GET;
+import retrofit2.http.POST;
+import retrofit2.http.Path;
+import vn.quankhu.baove.app.api.dto.BlocklistResponse;
+import vn.quankhu.baove.app.api.dto.RegisterRequest;
+import vn.quankhu.baove.app.api.dto.RegisterResponse;
+import vn.quankhu.baove.app.api.dto.UnitDto;
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { load(status) }, [status])
+public interface ApiService {
+    @GET("/api/public/units")
+    Call<List<UnitDto>> getUnits();
 
-  const onApprove = async (id: number) => {
-    try { await registrationApi.approve(id); message.success('Đã duyệt'); load(status) }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
-  }
+    @POST("/api/public/registrations")
+    Call<RegisterResponse> register(@Body RegisterRequest req);
 
-  const onReject = async () => {
-    if (!rejecting) return
-    try { await registrationApi.reject(rejecting.id, reason); message.success('Đã từ chối'); setRejecting(null); setReason(''); load(status) }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
-  }
+    @GET("/api/public/registrations/status/{machineCode}")
+    Call<RegisterResponse> status(@Path("machineCode") String machineCode);
 
-  return (
-    <Card title="Duyệt đăng ký" extra={
-      <Segmented value={status} onChange={(v) => setStatus(v as string)}
-        options={[{ label: 'Chờ duyệt', value: 'PENDING' }, { label: 'Không khớp QS', value: 'ROSTER_MISMATCH' }, { label: 'Đã duyệt', value: 'APPROVED' }, { label: 'Từ chối', value: 'REJECTED' }]} />
-    }>
-      <Table<RegistrationItem> rowKey="id" loading={loading} dataSource={items}
-        columns={[
-          { title: 'ID', dataIndex: 'id', width: 60 },
-          { title: 'Họ tên', dataIndex: 'soldierName' },
-          { title: 'Số hiệu', dataIndex: 'serviceNumber' },
-          { title: 'Đơn vị', dataIndex: 'unitName' },
-          { title: 'Máy', dataIndex: 'deviceModel' },
-          {
-            title: 'Trạng thái', dataIndex: 'status',
-            render: (s, r) => <>
-              <Tag color={s === 'APPROVED' ? 'green' : s === 'REJECTED' ? 'red' : s === 'ROSTER_MISMATCH' ? 'orange' : 'blue'}>{s}</Tag>
-              {!r.rosterMatch && <Tag color="volcano">Không khớp QS</Tag>}
-            </>
-          },
-          {
-            title: 'Hành động',
-            render: (_, r) => r.status === 'APPROVED' || r.status === 'REJECTED' ? '—' : (
-              <Space>
-                <Button type="primary" size="small" onClick={() => onApprove(r.id)}>Duyệt</Button>
-                <Button danger size="small" onClick={() => setRejecting(r)}>Từ chối</Button>
-              </Space>
-            )
-          }
-        ]} />
-      <Modal open={!!rejecting} title={`Từ chối ${rejecting?.soldierName}`} onOk={onReject} onCancel={() => setRejecting(null)}>
-        <Input.TextArea rows={3} placeholder="Lý do" value={reason} onChange={(e) => setReason(e.target.value)} />
-      </Modal>
-    </Card>
-  )
+    @GET("/api/public/blocklist")
+    Call<BlocklistResponse> getBlocklist();
 }
 </file>
 
-<file path="web-admin/src/store/authStore.ts">
-import { create } from 'zustand'
-import { type MeResponse } from '../api/auth'
+<file path="android/app/src/main/java/vn/quankhu/baove/app/data/AppDatabase.java">
+package vn.quankhu.baove.app.data;
 
-function base64UrlDecode(str: string): string {
-  let b64 = str.replace(/-/g, '+').replace(/_/g, '/')
-  while (b64.length % 4) b64 += '='
-  return atob(b64)
+import android.content.Context;
+
+import androidx.room.Database;
+import androidx.room.Room;
+import androidx.room.RoomDatabase;
+
+@Database(entities = { BlockedDomain.class }, version = 1, exportSchema = false)
+public abstract class AppDatabase extends RoomDatabase {
+    private static volatile AppDatabase instance;
+
+    public abstract BlockedDomainDao blocklistDao();
+
+    public static AppDatabase get(Context ctx) {
+        if (instance == null) {
+            synchronized (AppDatabase.class) {
+                if (instance == null) {
+                    instance = Room.databaseBuilder(
+                                    ctx.getApplicationContext(),
+                                    AppDatabase.class,
+                                    "baove.db")
+                            .fallbackToDestructiveMigration()
+                            .build();
+                }
+            }
+        }
+        return instance;
+    }
 }
+</file>
 
-function isJwtExpired(jwt: string): boolean {
-  try {
-    const payload = JSON.parse(base64UrlDecode(jwt.split('.')[1])) as { exp?: number }
-    if (!payload.exp) return false
-    return payload.exp * 1000 < Date.now() + 30_000
-  } catch {
-    return true
-  }
+<file path="android/app/src/main/java/vn/quankhu/baove/app/data/BlockedDomain.java">
+package vn.quankhu.baove.app.data;
+
+import androidx.annotation.NonNull;
+import androidx.room.Entity;
+import androidx.room.PrimaryKey;
+
+@Entity(tableName = "blocked_domains")
+public class BlockedDomain {
+    @PrimaryKey
+    @NonNull
+    public String domain;
+    public String category;
+
+    public BlockedDomain(@NonNull String domain, String category) {
+        this.domain = domain;
+        this.category = category;
+    }
 }
+</file>
 
-function readInitialJwt(): string | null {
-  const jwt = localStorage.getItem('jwt')
-  if (!jwt) return null
-  if (isJwtExpired(jwt)) {
-    localStorage.removeItem('jwt')
-    localStorage.removeItem('user')
-    return null
-  }
-  return jwt
+<file path="android/app/src/main/java/vn/quankhu/baove/app/data/BlockedDomainDao.java">
+package vn.quankhu.baove.app.data;
+
+import androidx.room.Dao;
+import androidx.room.Insert;
+import androidx.room.OnConflictStrategy;
+import androidx.room.Query;
+
+import java.util.List;
+
+@Dao
+public interface BlockedDomainDao {
+    @Query("SELECT * FROM blocked_domains")
+    List<BlockedDomain> getAll();
+
+    @Query("SELECT domain FROM blocked_domains")
+    List<String> getAllDomains();
+
+    @Query("SELECT COUNT(*) FROM blocked_domains")
+    int count();
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    void insertAll(List<BlockedDomain> domains);
+
+    @Query("DELETE FROM blocked_domains")
+    void clearAll();
 }
+</file>
 
-function readInitialUser(): MeResponse | null {
-  try {
-    const raw = localStorage.getItem('user')
-    return raw ? (JSON.parse(raw) as MeResponse) : null
-  } catch {
-    return null
-  }
+<file path="android/app/src/main/java/vn/quankhu/baove/app/data/BlocklistSyncManager.java">
+package vn.quankhu.baove.app.data;
+
+import android.content.Context;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executors;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import vn.quankhu.baove.app.api.ApiClient;
+import vn.quankhu.baove.app.api.dto.BlocklistResponse;
+import vn.quankhu.baove.app.util.Prefs;
+
+public final class BlocklistSyncManager {
+    private static final String TAG = "BlocklistSync";
+
+    public interface CallbackResult {
+        void onDone(boolean ok, int version, int count, String error);
+    }
+
+    private BlocklistSyncManager() {}
+
+    public static void sync(Context ctx, CallbackResult cb) {
+        try {
+            ApiClient.get(ctx).getBlocklist().enqueue(new Callback<BlocklistResponse>() {
+                @Override
+                public void onResponse(Call<BlocklistResponse> call, Response<BlocklistResponse> res) {
+                    if (!res.isSuccessful() || res.body() == null) {
+                        cb.onDone(false, Prefs.getBlocklistVersion(ctx), 0,
+                                "HTTP " + res.code());
+                        return;
+                    }
+                    BlocklistResponse body = res.body();
+                    List<BlockedDomain> list = new ArrayList<>();
+                    if (body.domains != null) {
+                        for (BlocklistResponse.DomainItem d : body.domains) {
+                            if (d.domain != null && !d.domain.isEmpty()) {
+                                list.add(new BlockedDomain(d.domain.toLowerCase(), d.category));
+                            }
+                        }
+                    }
+                    Executors.newSingleThreadExecutor().execute(() -> {
+                        try {
+                            BlockedDomainDao dao = AppDatabase.get(ctx).blocklistDao();
+                            dao.clearAll();
+                            dao.insertAll(list);
+                            Prefs.setBlocklistVersion(ctx, body.version);
+                            Log.i(TAG, "Synced " + list.size() + " domains, version=" + body.version);
+                            cb.onDone(true, body.version, list.size(), null);
+                        } catch (Exception e) {
+                            Log.e(TAG, "DB error", e);
+                            cb.onDone(false, Prefs.getBlocklistVersion(ctx), 0, e.getMessage());
+                        }
+                    });
+                }
+
+                @Override
+                public void onFailure(Call<BlocklistResponse> call, Throwable t) {
+                    Log.e(TAG, "Sync fail", t);
+                    cb.onDone(false, Prefs.getBlocklistVersion(ctx), 0, t.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            cb.onDone(false, Prefs.getBlocklistVersion(ctx), 0, e.getMessage());
+        }
+    }
 }
+</file>
 
-interface AuthState {
-  jwt: string | null
-  user: MeResponse | null
-  setLogin: (jwt: string, user: MeResponse) => void
-  setUser: (user: MeResponse) => void
-  logout: () => void
+<file path="android/app/src/main/java/vn/quankhu/baove/app/ui/RegisterActivity.java">
+package vn.quankhu.baove.app.ui;
+
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.View;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.ProgressBar;
+import android.widget.Spinner;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.textfield.TextInputEditText;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import vn.quankhu.baove.app.R;
+import vn.quankhu.baove.app.api.ApiClient;
+import vn.quankhu.baove.app.api.dto.RegisterRequest;
+import vn.quankhu.baove.app.api.dto.RegisterResponse;
+import vn.quankhu.baove.app.api.dto.UnitDto;
+import vn.quankhu.baove.app.util.Prefs;
+
+public class RegisterActivity extends AppCompatActivity {
+
+    private TextInputEditText etFullName, etServiceNumber, etBirthDate, etRank, etPosition,
+            etPhone, etBrand, etModel, etImei;
+    private Spinner spUnit;
+    private Button btnSubmit;
+    private ProgressBar progress;
+    private TextView tvError;
+
+    private final List<UnitDto> units = new ArrayList<>();
+    private final List<String> unitLabels = new ArrayList<>();
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_register);
+
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        toolbar.setNavigationOnClickListener(v -> finish());
+
+        etFullName = findViewById(R.id.etFullName);
+        etServiceNumber = findViewById(R.id.etServiceNumber);
+        etBirthDate = findViewById(R.id.etBirthDate);
+        etRank = findViewById(R.id.etRank);
+        etPosition = findViewById(R.id.etPosition);
+        etPhone = findViewById(R.id.etPhone);
+        etBrand = findViewById(R.id.etBrand);
+        etModel = findViewById(R.id.etModel);
+        etImei = findViewById(R.id.etImei);
+        spUnit = findViewById(R.id.spUnit);
+        btnSubmit = findViewById(R.id.btnSubmit);
+        progress = findViewById(R.id.progress);
+        tvError = findViewById(R.id.tvError);
+
+        // Auto-fill device info
+        etBrand.setText(Build.MANUFACTURER);
+        etModel.setText(Build.MODEL);
+
+        loadUnits();
+        btnSubmit.setOnClickListener(v -> submit());
+    }
+
+    private void loadUnits() {
+        progress.setVisibility(View.VISIBLE);
+        tvError.setVisibility(View.GONE);
+        try {
+            ApiClient.get(this).getUnits().enqueue(new Callback<List<UnitDto>>() {
+                @Override
+                public void onResponse(Call<List<UnitDto>> call, Response<List<UnitDto>> res) {
+                    progress.setVisibility(View.GONE);
+                    if (!res.isSuccessful() || res.body() == null) {
+                        showError("Không tải được đơn vị (HTTP " + res.code() + ")");
+                        return;
+                    }
+                    units.clear();
+                    unitLabels.clear();
+                    for (UnitDto u : res.body()) {
+                        units.add(u);
+                        unitLabels.add(u.name + " (" + u.code + ")");
+                    }
+                    ArrayAdapter<String> ad = new ArrayAdapter<>(
+                            RegisterActivity.this,
+                            android.R.layout.simple_spinner_item,
+                            unitLabels);
+                    ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                    spUnit.setAdapter(ad);
+                }
+
+                @Override
+                public void onFailure(Call<List<UnitDto>> call, Throwable t) {
+                    progress.setVisibility(View.GONE);
+                    showError("Lỗi mạng: " + t.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            progress.setVisibility(View.GONE);
+            showError("Lỗi: " + e.getMessage());
+        }
+    }
+
+    private void submit() {
+        tvError.setVisibility(View.GONE);
+
+        String fullName = text(etFullName);
+        String serviceNumber = text(etServiceNumber);
+        int unitIdx = spUnit.getSelectedItemPosition();
+
+        if (fullName.isEmpty()) { showError("Thiếu họ tên"); return; }
+        if (serviceNumber.isEmpty()) { showError("Thiếu số hiệu"); return; }
+        if (units.isEmpty() || unitIdx < 0 || unitIdx >= units.size()) {
+            showError("Chưa chọn đơn vị"); return;
+        }
+
+        RegisterRequest req = new RegisterRequest();
+        req.fullName = fullName;
+        req.serviceNumber = serviceNumber;
+        req.birthDate = text(etBirthDate);
+        req.rank = text(etRank);
+        req.position = text(etPosition);
+        req.unitId = units.get(unitIdx).id;
+        req.phone = text(etPhone);
+
+        req.deviceBrand = text(etBrand);
+        req.deviceModel = text(etModel);
+        req.androidVersion = String.valueOf(Build.VERSION.RELEASE);
+        req.androidId = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+        req.imei = text(etImei);
+        req.appVersion = "1.0.0";
+        req.photoBase64 = null;
+
+        progress.setVisibility(View.VISIBLE);
+        btnSubmit.setEnabled(false);
+        try {
+            ApiClient.get(this).register(req).enqueue(new Callback<RegisterResponse>() {
+                @Override
+                public void onResponse(Call<RegisterResponse> call, Response<RegisterResponse> res) {
+                    progress.setVisibility(View.GONE);
+                    btnSubmit.setEnabled(true);
+                    if (!res.isSuccessful() || res.body() == null) {
+                        String msg = "HTTP " + res.code();
+                        try {
+                            if (res.errorBody() != null) msg += " — " + res.errorBody().string();
+                        } catch (Exception ignored) {}
+                        showError("Đăng ký thất bại: " + msg);
+                        return;
+                    }
+                    RegisterResponse body = res.body();
+                    Prefs.saveRegistration(
+                            RegisterActivity.this,
+                            body.machineCode,
+                            body.qrSignature,
+                            body.status);
+                    new androidx.appcompat.app.AlertDialog.Builder(RegisterActivity.this)
+                            .setTitle("Đăng ký thành công")
+                            .setMessage(
+                                    "Mã máy: " + body.machineCode + "\n\n" +
+                                            "Trạng thái: " + body.status + "\n\n" +
+                                            body.message)
+                            .setPositiveButton("OK", (d, w) -> finish())
+                            .setCancelable(false)
+                            .show();
+                }
+
+                @Override
+                public void onFailure(Call<RegisterResponse> call, Throwable t) {
+                    progress.setVisibility(View.GONE);
+                    btnSubmit.setEnabled(true);
+                    showError("Lỗi mạng: " + t.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            progress.setVisibility(View.GONE);
+            btnSubmit.setEnabled(true);
+            showError("Lỗi: " + e.getMessage());
+        }
+    }
+
+    private static String text(TextInputEditText e) {
+        return e.getText() == null ? "" : e.getText().toString().trim();
+    }
+
+    private void showError(String msg) {
+        tvError.setText(msg);
+        tvError.setVisibility(View.VISIBLE);
+    }
 }
+</file>
 
-export const useAuthStore = create<AuthState>((set) => {
-  const initialJwt = readInitialJwt()
-  const initialUser = initialJwt ? readInitialUser() : null
+<file path="android/app/src/main/java/vn/quankhu/baove/app/util/Prefs.java">
+package vn.quankhu.baove.app.util;
 
-  return {
-    jwt: initialJwt,
-    user: initialUser,
-    setLogin: (jwt, user) => {
-      localStorage.setItem('jwt', jwt)
-      localStorage.setItem('user', JSON.stringify(user))
-      set({ jwt, user })
-    },
-    setUser: (user) => {
-      localStorage.setItem('user', JSON.stringify(user))
-      set({ user })
-    },
-    logout: () => {
-      localStorage.removeItem('jwt')
-      localStorage.removeItem('user')
-      set({ jwt: null, user: null })
-    },
-  }
-})
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import vn.quankhu.baove.app.BuildConfig;
+
+public final class Prefs {
+    private static final String NAME = "baove_prefs";
+
+    private Prefs() {}
+
+    private static SharedPreferences sp(Context ctx) {
+        return ctx.getApplicationContext().getSharedPreferences(NAME, Context.MODE_PRIVATE);
+    }
+
+    public static String getBaseUrl(Context ctx) {
+        return sp(ctx).getString("base_url", BuildConfig.API_BASE);
+    }
+
+    public static void setBaseUrl(Context ctx, String url) {
+        String cleaned = url == null ? "" : url.trim();
+        if (cleaned.endsWith("/")) cleaned = cleaned.substring(0, cleaned.length() - 1);
+        sp(ctx).edit().putString("base_url", cleaned).apply();
+    }
+
+    public static String getMachineCode(Context ctx) {
+        return sp(ctx).getString("machine_code", null);
+    }
+
+    public static String getQrSignature(Context ctx) {
+        return sp(ctx).getString("qr_signature", null);
+    }
+
+    public static void saveRegistration(Context ctx, String machineCode, String qrSignature, String status) {
+        sp(ctx).edit()
+                .putString("machine_code", machineCode)
+                .putString("qr_signature", qrSignature)
+                .putString("last_status", status)
+                .apply();
+    }
+
+    public static String getLastStatus(Context ctx) {
+        return sp(ctx).getString("last_status", null);
+    }
+
+    public static void setLastStatus(Context ctx, String status) {
+        sp(ctx).edit().putString("last_status", status).apply();
+    }
+
+    public static int getBlocklistVersion(Context ctx) {
+        return sp(ctx).getInt("blocklist_version", 0);
+    }
+
+    public static void setBlocklistVersion(Context ctx, int version) {
+        sp(ctx).edit().putInt("blocklist_version", version).apply();
+    }
+
+    public static boolean isVpnRunning(Context ctx) {
+        return sp(ctx).getBoolean("vpn_running", false);
+    }
+
+    public static void setVpnRunning(Context ctx, boolean running) {
+        sp(ctx).edit().putBoolean("vpn_running", running).apply();
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/vpn/DnsPacket.java">
+package vn.quankhu.baove.app.vpn;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+public class DnsPacket {
+
+    public static class Query {
+        public byte[] raw;
+        public int length;
+        public int txId;
+        public int flags;
+        public String domain;
+        public int questionEndOffset;
+    }
+
+    public static Query parse(byte[] data, int length) {
+        if (length < 12) return null;
+        Query q = new Query();
+        q.raw = data;
+        q.length = length;
+        q.txId  = ((data[0] & 0xFF) << 8) | (data[1] & 0xFF);
+        q.flags = ((data[2] & 0xFF) << 8) | (data[3] & 0xFF);
+
+        // QR bit = 0 nghĩa là query
+        if ((q.flags & 0x8000) != 0) return null;
+
+        int qdcount = ((data[4] & 0xFF) << 8) | (data[5] & 0xFF);
+        if (qdcount < 1) return null;
+
+        StringBuilder sb = new StringBuilder();
+        int offset = 12;
+        while (offset < length) {
+            int len = data[offset] & 0xFF;
+            if (len == 0) { offset++; break; }
+            if (len > 63) return null; // compression pointer không hợp lệ trong question
+            if (offset + 1 + len > length) return null;
+            if (sb.length() > 0) sb.append('.');
+            sb.append(new String(data, offset + 1, len, StandardCharsets.UTF_8));
+            offset += 1 + len;
+        }
+        // QTYPE (2) + QCLASS (2) = 4 byte
+        if (offset + 4 > length) return null;
+        q.questionEndOffset = offset + 4;
+        q.domain = sb.toString().toLowerCase(Locale.ROOT);
+        return q;
+    }
+
+    public static byte[] nxdomain(Query q) {
+        byte[] resp = new byte[q.questionEndOffset];
+        System.arraycopy(q.raw, 0, resp, 0, q.questionEndOffset);
+
+        // QR=1, RD=copy, RA=1, RCODE=3 (NXDOMAIN)
+        int newFlags = 0x8000 | (q.flags & 0x0100) | 0x0080 | 0x0003;
+        resp[2] = (byte) ((newFlags >> 8) & 0xFF);
+        resp[3] = (byte) (newFlags & 0xFF);
+
+        // ANCOUNT=0, NSCOUNT=0, ARCOUNT=0
+        resp[6] = 0; resp[7] = 0;
+        resp[8] = 0; resp[9] = 0;
+        resp[10] = 0; resp[11] = 0;
+
+        return resp;
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/vpn/IpPacket.java">
+package vn.quankhu.baove.app.vpn;
+
+import java.util.Arrays;
+
+/** Parse IP packet + build IP/UDP response. */
+public class IpPacket {
+
+    public static class Ipv4 {
+        public byte[] raw;
+        public int length;
+        public int headerLength;
+        public int protocol;
+        public byte[] srcIp;
+        public byte[] dstIp;
+        public int payloadOffset;
+        public int payloadLength;
+    }
+
+    public static Ipv4 parseIpv4(byte[] data, int length) {
+        if (length < 20) return null;
+        int version = (data[0] >> 4) & 0x0F;
+        if (version != 4) return null;
+        int ihl = (data[0] & 0x0F) * 4;
+        if (length < ihl || ihl < 20) return null;
+
+        Ipv4 ip = new Ipv4();
+        ip.raw = data;
+        ip.length = length;
+        ip.headerLength = ihl;
+        ip.protocol = data[9] & 0xFF;
+        ip.srcIp = Arrays.copyOfRange(data, 12, 16);
+        ip.dstIp = Arrays.copyOfRange(data, 16, 20);
+        ip.payloadOffset = ihl;
+        ip.payloadLength = length - ihl;
+        return ip;
+    }
+
+    public static byte[] buildIpv4Udp(byte[] srcIp, byte[] dstIp,
+                                      int srcPort, int dstPort,
+                                      byte[] payload) {
+        int udpLen = 8 + payload.length;
+        int ipLen = 20 + udpLen;
+        byte[] pkt = new byte[ipLen];
+
+        // IP header
+        pkt[0] = 0x45;
+        pkt[1] = 0;
+        pkt[2] = (byte) ((ipLen >> 8) & 0xFF);
+        pkt[3] = (byte) (ipLen & 0xFF);
+        pkt[8] = 64;
+        pkt[9] = 17; // UDP
+        System.arraycopy(srcIp, 0, pkt, 12, 4);
+        System.arraycopy(dstIp, 0, pkt, 16, 4);
+
+        int ipSum = 0;
+        for (int i = 0; i < 20; i += 2) {
+            ipSum += ((pkt[i] & 0xFF) << 8) | (pkt[i + 1] & 0xFF);
+        }
+        while ((ipSum >> 16) != 0) ipSum = (ipSum & 0xFFFF) + (ipSum >> 16);
+        ipSum = ~ipSum & 0xFFFF;
+        pkt[10] = (byte) ((ipSum >> 8) & 0xFF);
+        pkt[11] = (byte) (ipSum & 0xFF);
+
+        // UDP header
+        pkt[20] = (byte) ((srcPort >> 8) & 0xFF);
+        pkt[21] = (byte) (srcPort & 0xFF);
+        pkt[22] = (byte) ((dstPort >> 8) & 0xFF);
+        pkt[23] = (byte) (dstPort & 0xFF);
+        pkt[24] = (byte) ((udpLen >> 8) & 0xFF);
+        pkt[25] = (byte) (udpLen & 0xFF);
+        System.arraycopy(payload, 0, pkt, 28, payload.length);
+
+        // UDP checksum (pseudo-header + UDP)
+        byte[] pseudo = new byte[12 + udpLen];
+        System.arraycopy(srcIp, 0, pseudo, 0, 4);
+        System.arraycopy(dstIp, 0, pseudo, 4, 4);
+        pseudo[8] = 0;
+        pseudo[9] = 17;
+        pseudo[10] = (byte) ((udpLen >> 8) & 0xFF);
+        pseudo[11] = (byte) (udpLen & 0xFF);
+        System.arraycopy(pkt, 20, pseudo, 12, udpLen);
+
+        int udpSum = 0;
+        for (int i = 0; i < pseudo.length; i += 2) {
+            int hi = pseudo[i] & 0xFF;
+            int lo = (i + 1 < pseudo.length) ? (pseudo[i + 1] & 0xFF) : 0;
+            udpSum += (hi << 8) | lo;
+        }
+        while ((udpSum >> 16) != 0) udpSum = (udpSum & 0xFFFF) + (udpSum >> 16);
+        udpSum = ~udpSum & 0xFFFF;
+        if (udpSum == 0) udpSum = 0xFFFF;
+        pkt[26] = (byte) ((udpSum >> 8) & 0xFF);
+        pkt[27] = (byte) (udpSum & 0xFF);
+
+        return pkt;
+    }
+}
+</file>
+
+<file path="android/app/src/main/res/drawable/bg_spinner.xml">
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/white"/>
+    <stroke android:width="1dp" android:color="@color/slate_200"/>
+    <corners android:radius="8dp"/>
+</shape>
+</file>
+
+<file path="android/app/src/main/res/layout/activity_register.xml">
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/slate_50">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:background="@color/emerald_600"
+        app:navigationIcon="@android:drawable/ic_menu_close_clear_cancel"
+        app:title="@string/register_title"
+        app:titleTextColor="@color/white"
+        app:navigationIconTint="@color/white"/>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <!-- Soldier info -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Thông tin quân nhân"
+                android:textStyle="bold"
+                android:textColor="@color/slate_900"
+                android:textSize="16sp"
+                android:layout_marginBottom="8dp"/>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Họ tên *"
+                android:layout_marginBottom="8dp">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etFullName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="textPersonName"
+                    android:maxLines="1"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Số hiệu quân nhân * (vd QN001)"
+                android:layout_marginBottom="8dp">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etServiceNumber"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="text"
+                    android:maxLines="1"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Ngày sinh (yyyy-MM-dd)"
+                android:layout_marginBottom="8dp">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etBirthDate"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="date"
+                    android:maxLines="1"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Cấp bậc"
+                android:layout_marginBottom="8dp">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etRank"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="text"
+                    android:maxLines="1"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Chức vụ"
+                android:layout_marginBottom="8dp">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etPosition"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="text"
+                    android:maxLines="1"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Số điện thoại"
+                android:layout_marginBottom="8dp">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etPhone"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="phone"
+                    android:maxLines="1"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Đơn vị *"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="4dp"
+                android:textColor="@color/slate_700"
+                android:textSize="14sp"/>
+            <Spinner
+                android:id="@+id/spUnit"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_spinner"
+                android:padding="12dp"
+                android:layout_marginBottom="16dp"/>
+
+            <!-- Device info -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Thông tin thiết bị"
+                android:textStyle="bold"
+                android:textColor="@color/slate_900"
+                android:textSize="16sp"
+                android:layout_marginBottom="8dp"/>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Hãng máy"
+                android:layout_marginBottom="8dp">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etBrand"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="text"
+                    android:maxLines="1"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Model máy"
+                android:layout_marginBottom="8dp">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etModel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="text"
+                    android:maxLines="1"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="IMEI (bấm *#06#)"
+                app:helperText="Android 10+ app không đọc được, nhập tay"
+                android:layout_marginBottom="16dp">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etImei"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="number"
+                    android:maxLength="20"
+                    android:maxLines="1"/>
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <TextView
+                android:id="@+id/tvError"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/red_600"
+                android:visibility="gone"
+                android:layout_marginBottom="8dp"/>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSubmit"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:text="@string/btn_submit_register"
+                    android:textSize="15sp"
+                    app:cornerRadius="12dp"
+                    app:backgroundTint="@color/emerald_600"/>
+
+                <ProgressBar
+                    android:id="@+id/progress"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_gravity="center"
+                    android:visibility="gone"/>
+            </FrameLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>
+</file>
+
+<file path="android/app/src/main/res/xml/network_security_config.xml">
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Dev only: cho phép HTTP tới emulator host & localhost.
+         Thêm IP LAN vào đây khi test máy thật, ví dụ 192.168.1.100. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <!-- Thêm khi test máy thật: -->
+        <!-- <domain includeSubdomains="false">192.168.1.100</domain> -->
+    </domain-config>
+    <base-config cleartextTrafficPermitted="false"/>
+</network-security-config>
 </file>
 
 <file path="android/app/src/androidTest/java/vn/quankhu/baove/app/ExampleInstrumentedTest.java">
@@ -799,22 +1321,51 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.VpnService;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
 import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
 import vn.quankhu.baove.app.MainActivity;
 import vn.quankhu.baove.app.R;
+import vn.quankhu.baove.app.data.AppDatabase;
+import vn.quankhu.baove.app.data.BlockedDomainDao;
+import vn.quankhu.baove.app.util.Prefs;
 
 @SuppressLint("VpnServicePolicy")
 public class LocalVpnService extends VpnService {
     private static final String TAG = "LocalVpnService";
     public static final String ACTION_START = "vn.quankhu.baove.app.VPN_START";
-    public static final String ACTION_STOP = "vn.quankhu.baove.app.VPN_STOP";
+    public static final String ACTION_STOP  = "vn.quankhu.baove.app.VPN_STOP";
 
     private static final String CHANNEL_ID = "vpn_status_channel";
     private static final int NOTIFICATION_ID = 1001;
+
+    // Tunnel sẽ có IP 10.0.0.2; DNS hệ thống bị override sang 10.0.0.1
+    private static final String TUN_IP  = "10.0.0.2";
+    private static final String FAKE_DNS = "10.0.0.1";
+    private static final String UPSTREAM_DNS = "8.8.8.8";
+
+    private ParcelFileDescriptor tunFd;
+    private Thread vpnThread;
+    private volatile boolean running = false;
+
+    private final AtomicInteger blockedCount = new AtomicInteger(0);
+    private final AtomicInteger totalQueries = new AtomicInteger(0);
+
+    private List<String> blocklistCache;
+    private long lastBlocklistRefresh = 0L;
 
     @Override
     public void onCreate() {
@@ -824,54 +1375,228 @@ public class LocalVpnService extends VpnService {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if(intent != null && ACTION_STOP.equals(intent.getAction())){
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             Log.i(TAG, "Stop requested");
-            stopSelf();
+            stopVpn();
             return START_NOT_STICKY;
         }
-
-        Log.i(TAG, "Starting foreground VPN service");
-
-        Notification notif = buildNotification();
-        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-            ServiceCompat.startForeground(
-                    this, NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            );
-        else
-            startForeground(NOTIFICATION_ID, notif);
-
+        Log.i(TAG, "Start requested");
+        startVpn();
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
-        Log.i(TAG, "VPN service stopping");
+        Log.i(TAG, "onDestroy");
+        stopVpn();
         super.onDestroy();
     }
 
+    // ------------------------------------------------------------------
+    // Start / Stop
+    // ------------------------------------------------------------------
+    private void startVpn() {
+        if (running) {
+            Log.i(TAG, "already running");
+            return;
+        }
+        try {
+            Builder b = new Builder();
+            b.setSession("BaoVeQN");
+            b.addAddress(TUN_IP, 32);
+            b.addDnsServer(FAKE_DNS);
+            b.addRoute(FAKE_DNS, 32);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                b.setMetered(false);
+            }
+
+            tunFd = b.establish();
+            if (tunFd == null) {
+                Log.e(TAG, "establish() returned null - VPN permission denied?");
+                Prefs.setVpnRunning(this, false);
+                stopSelf();
+                return;
+            }
+
+            running = true;
+            blockedCount.set(0);
+            totalQueries.set(0);
+            Prefs.setVpnRunning(this, true);
+
+            Notification n = buildNotification();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, n,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTIFICATION_ID, n);
+            }
+
+            vpnThread = new Thread(this::vpnLoop, "vpn-loop");
+            vpnThread.start();
+            Log.i(TAG, "VPN started, tunnel established");
+        } catch (Exception e) {
+            Log.e(TAG, "startVpn failed", e);
+            Prefs.setVpnRunning(this, false);
+            stopSelf();
+        }
+    }
+
+    private void stopVpn() {
+        running = false;
+        Prefs.setVpnRunning(this, false);
+        if (vpnThread != null) {
+            vpnThread.interrupt();
+            vpnThread = null;
+        }
+        try {
+            if (tunFd != null) {
+                tunFd.close();
+                tunFd = null;
+            }
+        } catch (Exception ignored) {}
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } catch (Exception ignored) {}
+        stopSelf();
+    }
+
+    // ------------------------------------------------------------------
+    // Main loop: đọc packet từ tun, xử lý DNS, ghi response
+    // ------------------------------------------------------------------
+    private void vpnLoop() {
+        FileInputStream in;
+        FileOutputStream out;
+        try {
+            in = new FileInputStream(tunFd.getFileDescriptor());
+            out = new FileOutputStream(tunFd.getFileDescriptor());
+        } catch (Exception e) {
+            Log.e(TAG, "cannot open tun streams", e);
+            return;
+        }
+
+        BlockedDomainDao dao = AppDatabase.get(this).blocklistDao();
+        byte[] buf = new byte[32768];
+
+        while (running) {
+            try {
+                int len = in.read(buf);
+                if (len <= 0) continue;
+
+                IpPacket.Ipv4 ip = IpPacket.parseIpv4(buf, len);
+                if (ip == null) continue;
+                if (ip.protocol != 17) continue;   // chỉ UDP
+                if (ip.payloadLength < 8) continue;
+
+                int srcPort = ((buf[ip.payloadOffset] & 0xFF) << 8) | (buf[ip.payloadOffset + 1] & 0xFF);
+                int dstPort = ((buf[ip.payloadOffset + 2] & 0xFF) << 8) | (buf[ip.payloadOffset + 3] & 0xFF);
+                if (dstPort != 53) continue;       // chỉ DNS
+
+                int dnsOffset = ip.payloadOffset + 8;
+                int dnsLen = ip.payloadLength - 8;
+                byte[] dnsData = Arrays.copyOfRange(buf, dnsOffset, dnsOffset + dnsLen);
+
+                DnsPacket.Query q = DnsPacket.parse(dnsData, dnsLen);
+                if (q == null) continue;
+
+                totalQueries.incrementAndGet();
+
+                long now = System.currentTimeMillis();
+                if (blocklistCache == null || now - lastBlocklistRefresh > 60_000) {
+                    try {
+                        blocklistCache = dao.getAllDomains();
+                        lastBlocklistRefresh = now;
+                        Log.i(TAG, "blocklist refreshed: " +
+                                (blocklistCache == null ? 0 : blocklistCache.size()) + " domains");
+                    } catch (Exception e) {
+                        Log.w(TAG, "cannot load blocklist", e);
+                        blocklistCache = Collections.emptyList();
+                    }
+                }
+
+                boolean blocked = isBlocked(q.domain);
+
+                byte[] response;
+                if (blocked) {
+                    blockedCount.incrementAndGet();
+                    Log.i(TAG, "BLOCKED " + q.domain + " (total=" + blockedCount.get() + ")");
+                    response = DnsPacket.nxdomain(q);
+                } else {
+                    response = forwardDns(dnsData, dnsLen);
+                    if (response == null) continue;
+                }
+
+                byte[] replyIp = IpPacket.buildIpv4Udp(
+                        ip.dstIp, ip.srcIp, 53, srcPort, response);
+                out.write(replyIp);
+            } catch (Exception e) {
+                if (!running) break;
+                Log.w(TAG, "loop error", e);
+            }
+        }
+        Log.i(TAG, "loop ended. total=" + totalQueries.get() + " blocked=" + blockedCount.get());
+    }
+
+    private boolean isBlocked(String domain) {
+        if (domain == null || blocklistCache == null || blocklistCache.isEmpty()) return false;
+        for (String d : blocklistCache) {
+            if (d == null || d.isEmpty()) continue;
+            if (domain.equals(d)) return true;
+            if (domain.endsWith("." + d)) return true;
+        }
+        return false;
+    }
+
+    private byte[] forwardDns(byte[] query, int length) {
+        DatagramSocket sock = null;
+        try {
+            sock = new DatagramSocket();
+            protect(sock);                 // không bị loop qua tun
+            sock.setSoTimeout(3000);
+            InetAddress dns = InetAddress.getByName(UPSTREAM_DNS);
+            DatagramPacket out = new DatagramPacket(query, length, dns, 53);
+            sock.send(out);
+            byte[] rbuf = new byte[2048];
+            DatagramPacket resp = new DatagramPacket(rbuf, rbuf.length);
+            sock.receive(resp);
+            return Arrays.copyOf(rbuf, resp.getLength());
+        } catch (Exception e) {
+            Log.w(TAG, "forwardDns failed", e);
+            return null;
+        } finally {
+            if (sock != null) sock.close();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Notification
+    // ------------------------------------------------------------------
     private void createNotificationChannel() {
-        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O){
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID, "Trạng thái bảo vệ VPN", NotificationManager.IMPORTANCE_LOW
-            );
+                    CHANNEL_ID, "Trạng thái bảo vệ VPN",
+                    NotificationManager.IMPORTANCE_LOW);
             ch.setDescription("Hiển thị khi VPN đang bảo vệ điện thoại");
             NotificationManager nm = getSystemService(NotificationManager.class);
-            if(nm != null) nm.createNotificationChannel(ch);
+            if (nm != null) nm.createNotificationChannel(ch);
         }
     }
 
     private Notification buildNotification() {
         Intent open = new Intent(this, MainActivity.class);
-        PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        String text = "VPN đang chạy — đã chặn " + blockedCount.get() + " truy vấn";
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-                                    .setContentTitle("Bảo vệ quân nhân")
-                                    .setContentText("VPN đang chạy - đang chặn web cấm")
-                                    .setSmallIcon(R.mipmap.ic_launcher)
-                                    .setContentIntent(pi)
-                                    .setOngoing(true)
-                                    .setPriority(NotificationCompat.PRIORITY_LOW)
-                                    .build();
+                .setContentTitle("Bảo vệ quân nhân")
+                .setContentText(text)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentIntent(pi)
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build();
     }
 }
 </file>
@@ -1120,12 +1845,37 @@ public class LocalVpnService extends VpnService {
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="emerald_600">#059669</color>
+    <color name="emerald_700">#047857</color>
+    <color name="slate_50">#F8FAFC</color>
+    <color name="slate_200">#E2E8F0</color>
+    <color name="slate_500">#64748B</color>
+    <color name="slate_700">#334155</color>
+    <color name="slate_900">#0F172A</color>
+    <color name="red_600">#DC2626</color>
+    <color name="amber_600">#D97706</color>
 </resources>
 </file>
 
 <file path="android/app/src/main/res/values/strings.xml">
 <resources>
     <string name="app_name">PhanMemBaoVeQuanNhan</string>
+
+    <string name="register_title">Đăng ký quân nhân</string>
+    <string name="main_title">Bảo vệ quân nhân</string>
+
+    <string name="btn_sync_blocklist">Tải blocklist</string>
+    <string name="btn_register">Đăng ký</string>
+    <string name="btn_check_status">Kiểm tra trạng thái</string>
+    <string name="btn_vpn_on">Bật VPN</string>
+    <string name="btn_vpn_off">Tắt VPN</string>
+    <string name="btn_submit_register">Gửi đăng ký</string>
+    <string name="btn_cancel">Hủy</string>
+    <string name="btn_copy">Sao chép</string>
+    <string name="btn_ok">OK</string>
+
+    <string name="status_no_register">Chưa đăng ký</string>
+    <string name="status_blocklist_format">Blocklist: v%1$d — %2$d domain</string>
 </resources>
 </file>
 
@@ -4897,11 +5647,38 @@ $propose = Invoke-RestMethod "http://localhost:8080/api/cb1/blocklist/propose" -
 $propose | ConvertTo-Json
 </file>
 
+<file path="scripts/test-cors.ps1">
+$headers = @{
+    "Origin" = "http://localhost"
+    "Access-Control-Request-Method" = "POST"
+    "Access-Control-Request-Headers" = "content-type"
+}
+$r = Invoke-WebRequest -Uri "http://localhost:8080/api/auth/login" -Method Options -Headers $headers -UseBasicParsing
+$r.StatusCode
+$r.Headers["Access-Control-Allow-Origin"]
+$r.Headers["Access-Control-Allow-Methods"]
+</file>
+
 <file path="scripts/test-public-blocklist.ps1">
 $bl = Invoke-RestMethod "http://localhost:8080/api/public/blocklist"
 Write-Host "Version: $($bl.version)"
 Write-Host "Total domains: $($bl.domains.Count)"
 $bl.domains | Format-Table -AutoSize
+</file>
+
+<file path="scripts/test-reg.ps1">
+# Tạo đơn đăng ký mới từ API (giả lập Android)
+$body = @{
+    fullName="Le Test"
+    serviceNumber="QN002"
+    birthDate="2001-03-20"
+    unitId=4
+    deviceBrand="Xiaomi"
+    deviceModel="Redmi Note 12"
+} | ConvertTo-Json
+$r = Invoke-RestMethod "http://localhost:8080/api/public/registrations" -Method Post `
+    -ContentType "application/json" -Body $body
+Write-Host "Tạo đơn id=$($r.registrationId), status=$($r.status)"
 </file>
 
 <file path="scripts/test-registration.ps1">
@@ -4985,78 +5762,1150 @@ Write-Host "   => $($rejected.status)"
 Write-Host "`n==> TAT CA OK" -ForegroundColor Green
 </file>
 
-<file path="web-admin/src/App.tsx">
-import { type ReactElement, useEffect } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { ConfigProvider, Spin } from 'antd'
-import viVN from 'antd/locale/vi_VN'
-import Login from './pages/Login'
-import AppLayout from './components/AppLayout'
-import RegistrationList from './pages/RegistrationList'
-import BlocklistPage from './pages/BlocklistPage'
-import { useAuthStore } from './store/authStore'
-import { authApi } from './api/auth'
+<file path="web-admin/src/api/auth.ts">
+import { api } from './client'
 
-function RequireAuth({ children }: { children: ReactElement }) {
-  const jwt = useAuthStore((s) => s.jwt)
-  const user = useAuthStore((s) => s.user)
-  const setUser = useAuthStore((s) => s.setUser)
-  const logout = useAuthStore((s) => s.logout)
-
-  // Dẫn xuất từ state - không cần state riêng
-  const needsHydration = !!jwt && !user
-
-  useEffect(() => {
-    if (!needsHydration) return
-    let cancelled = false
-    authApi
-      .me()
-      .then((u) => { if (!cancelled) setUser(u) })
-      .catch(() => { if (!cancelled) logout() })
-    return () => { cancelled = true }
-  }, [needsHydration, setUser, logout])
-
-  if (!jwt) return <Navigate to="/login" replace />
-
-  if (needsHydration) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Spin size="large" />
-      </div>
-    )
-  }
-
-  return children
+export interface LoginRequest { username: string; password: string }
+export interface LoginResponse {
+  sessionToken: string
+  otpRequired: boolean
+  otpExpiresInSeconds: number
+  devOtpCode: string | null
+}
+export interface OtpVerifyResponse {
+  accessToken: string
+  tokenType: string
+  expiresInSeconds: number
+  role: string
+  fullName: string
+  mustChangePassword: boolean
+}
+export interface MeResponse {
+  id: number
+  username: string
+  fullName: string
+  rank: string | null
+  position: string | null
+  role: string
+  unitId: number | null
 }
 
-export default function App() {
+export const authApi = {
+  login: (body: LoginRequest) => api.post<LoginResponse>('/api/auth/login', body).then(r => r.data),
+  verifyOtp: (sessionToken: string, otp: string) =>
+    api.post<OtpVerifyResponse>('/api/auth/otp', { sessionToken, otp }).then(r => r.data),
+  me: () => api.get<MeResponse>('/api/auth/me').then(r => r.data),
+}
+</file>
+
+<file path="web-admin/src/api/blocklist.ts">
+import { api } from './client'
+
+export interface Proposal {
+  id: number
+  domain: string
+  category: string
+  status: string
+  proposedBy: number | null
+  proposedNote: string | null
+  versionAdded: number | null
+  createdAt: string
+}
+
+export const blocklistApi = {
+  proposals: (status?: string) =>
+    api.get<Proposal[]>('/api/admin/blocklist/proposals', { params: { status } }).then(r => r.data),
+  approve: (id: number) =>
+    api.post<Proposal>(`/api/admin/blocklist/${id}/approve`).then(r => r.data),
+  reject: (id: number) =>
+    api.post<Proposal>(`/api/admin/blocklist/${id}/reject`).then(r => r.data),
+  publicList: () => api.get<{ version: number; domains: { domain: string; category: string }[] }>('/api/public/blocklist').then(r => r.data),
+  propose: (domain: string, category: string, note: string) =>
+    api.post<Proposal>('/api/cb1/blocklist/propose', { domain, category, note }).then(r => r.data),
+}
+</file>
+
+<file path="web-admin/src/api/client.ts">
+import axios from "axios";
+
+const API = import.meta.env.VITE_API_BASE || ''
+
+export const api = axios.create({ baseURL: API })
+
+api.interceptors.request.use((config) => {
+    const jwt = localStorage.getItem('jwt')
+    if(jwt) config.headers.Authorization = `Bearer ${jwt}`
+    return config
+})
+
+api.interceptors.response.use(
+  (r) => r,
+  (err) => {
+    const status = err.response?.status
+    if (status === 401) {
+      localStorage.removeItem('jwt')
+      localStorage.removeItem('user')
+      if (window.location.pathname !== '/login') window.location.href = '/login'
+    }
+    return Promise.reject(err)
+  }
+)
+</file>
+
+<file path="web-admin/src/api/registration.ts">
+import { api } from './client'
+
+export interface RegistrationItem {
+  id: number
+  soldierName: string
+  serviceNumber: string
+  unitName: string
+  deviceModel: string
+  status: string
+  rosterMatch: boolean
+  createdAt: string
+  photoUrl: string | null
+}
+
+export const registrationApi = {
+  list: (status?: string) =>
+    api.get<RegistrationItem[]>('/api/cb1/registrations', { params: { status } }).then(r => r.data),
+  approve: (id: number) =>
+    api.post<RegistrationItem>(`/api/cb1/registrations/${id}/approve`).then(r => r.data),
+  reject: (id: number, reason: string) =>
+    api.post<RegistrationItem>(`/api/cb1/registrations/${id}/reject`, { reason }).then(r => r.data),
+}
+</file>
+
+<file path="web-admin/src/components/ui/Badge.tsx">
+import { type ReactNode } from 'react'
+import { cn } from '../../lib/cn'
+
+type Color = 'gray' | 'green' | 'red' | 'orange' | 'blue'
+
+export default function Badge({ color = 'gray', children }: { color?: Color; children: ReactNode }) {
+  const colors = {
+    gray: 'bg-slate-100 text-slate-700 border-slate-200',
+    green: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    red: 'bg-red-50 text-red-700 border-red-200',
+    orange: 'bg-orange-50 text-orange-700 border-orange-200',
+    blue: 'bg-blue-50 text-blue-700 border-blue-200',
+  }
   return (
-    <ConfigProvider locale={viVN}>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
-            <Route path="/registrations" element={<RegistrationList />} />
-            <Route path="/blocklist" element={<BlocklistPage />} />
-            <Route path="/" element={<Navigate to="/registrations" replace />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </ConfigProvider>
+    <span
+      className={cn(
+        'inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-md border whitespace-nowrap',
+        colors[color]
+      )}
+    >
+      {children}
+    </span>
   )
 }
 </file>
 
-<file path="web-admin/src/main.tsx">
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import App from './App'
-import 'antd/dist/reset.css'
+<file path="web-admin/src/components/ui/Button.tsx">
+import { type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { cn } from '../../lib/cn'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode><App /></StrictMode>,
+type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
+type Size = 'sm' | 'md'
+
+interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: Variant
+  size?: Size
+  loading?: boolean
+  children: ReactNode
+}
+
+export default function Button({
+  variant = 'primary',
+  size = 'md',
+  loading,
+  disabled,
+  className,
+  children,
+  ...rest
+}: Props) {
+  const base =
+    'inline-flex items-center justify-center gap-1.5 font-medium rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed'
+  const sizes = { sm: 'px-2.5 py-1 text-xs', md: 'px-3.5 py-2 text-sm' }
+  const variants = {
+    primary: 'bg-emerald-600 text-white hover:bg-emerald-700 focus:ring-emerald-500',
+    secondary: 'bg-slate-100 text-slate-700 hover:bg-slate-200 focus:ring-slate-400',
+    danger: 'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500',
+    ghost: 'bg-transparent text-slate-700 hover:bg-slate-100 focus:ring-slate-300',
+  }
+  return (
+    <button
+      {...rest}
+      disabled={disabled || loading}
+      className={cn(base, sizes[size], variants[variant], className)}
+    >
+      {loading && (
+        <span className="h-3 w-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+      )}
+      {children}
+    </button>
+  )
+}
+</file>
+
+<file path="web-admin/src/components/ui/Card.tsx">
+import { type ReactNode } from 'react'
+import { cn } from '../../lib/cn'
+
+interface Props {
+  title?: string
+  extra?: ReactNode
+  children: ReactNode
+  className?: string
+}
+
+export default function Card({ title, extra, children, className }: Props) {
+  return (
+    <div className={cn('bg-white rounded-xl border border-slate-200', className)}>
+      {(title || extra) && (
+        <div className="px-4 sm:px-5 py-3 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-3 flex-wrap">
+          {title && <h2 className="text-base font-semibold text-slate-900">{title}</h2>}
+          {extra}
+        </div>
+      )}
+      <div className="p-4 sm:p-5">{children}</div>
+    </div>
+  )
+}
+</file>
+
+<file path="web-admin/src/components/ui/Input.tsx">
+import { type InputHTMLAttributes, forwardRef } from 'react'
+import { cn } from '../../lib/cn'
+
+interface Props extends InputHTMLAttributes<HTMLInputElement> {
+  label?: string
+  error?: string
+}
+
+const Input = forwardRef<HTMLInputElement, Props>(
+  ({ label, error, className, id, ...rest }, ref) => {
+    const inputId = id || `input-${label?.replace(/\s+/g, '-').toLowerCase() || 'f'}`
+    return (
+      <div className="w-full">
+        {label && (
+          <label htmlFor={inputId} className="block text-sm font-medium text-slate-700 mb-1.5">
+            {label}
+          </label>
+        )}
+        <input
+          ref={ref}
+          id={inputId}
+          {...rest}
+          className={cn(
+            'w-full px-3 py-2 text-sm border rounded-lg bg-white',
+            'focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500',
+            error ? 'border-red-400' : 'border-slate-300',
+            className
+          )}
+        />
+        {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      </div>
+    )
+  }
 )
+Input.displayName = 'Input'
+export default Input
+</file>
+
+<file path="web-admin/src/components/ui/Modal.tsx">
+import { type ReactNode, useEffect } from 'react'
+
+interface Props {
+  open: boolean
+  title?: string
+  onClose: () => void
+  children: ReactNode
+  footer?: ReactNode
+}
+
+export default function Modal({ open, title, onClose, children, footer }: Props) {
+  useEffect(() => {
+    if (!open) return
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handler)
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', handler)
+      document.body.style.overflow = ''
+    }
+  }, [open, onClose])
+
+  if (!open) return null
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} />
+      <div className="relative bg-white rounded-xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
+        {title && (
+          <div className="px-5 py-4 border-b border-slate-200">
+            <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+          </div>
+        )}
+        <div className="p-5">{children}</div>
+        {footer && (
+          <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">{footer}</div>
+        )}
+      </div>
+    </div>
+  )
+}
+</file>
+
+<file path="web-admin/src/components/ui/Spinner.tsx">
+import { cn } from '../../lib/cn'
+
+export default function Spinner({
+  size = 'md',
+  className,
+}: {
+  size?: 'sm' | 'md' | 'lg'
+  className?: string
+}) {
+  const sizes = { sm: 'h-4 w-4', md: 'h-6 w-6', lg: 'h-10 w-10' }
+  return (
+    <div
+      className={cn(
+        'inline-block animate-spin rounded-full border-2 border-slate-300 border-t-emerald-600',
+        sizes[size],
+        className
+      )}
+    />
+  )
+}
+</file>
+
+<file path="web-admin/src/components/AppLayout.tsx">
+import { useState } from 'react'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useAuthStore } from '../store/authStore'
+import Button from './ui/Button'
+
+const NAV_ITEMS = [
+  { key: '/registrations', label: 'Duyệt đăng ký' },
+  { key: '/blocklist', label: 'Duyệt blocklist' },
+]
+
+export default function AppLayout() {
+  const nav = useNavigate()
+  const loc = useLocation()
+  const { user, logout } = useAuthStore()
+  const [drawerOpen, setDrawerOpen] = useState(false)
+
+  const handleLogout = () => {
+    logout()
+    nav('/login', { replace: true })
+  }
+
+  const closeDrawer = () => setDrawerOpen(false)
+
+  const NavList = ({ onClick }: { onClick?: () => void }) => (
+    <nav className="p-3 space-y-1">
+      {NAV_ITEMS.map((it) => {
+        const active = loc.pathname === it.key
+        return (
+          <Link
+            key={it.key}
+            to={it.key}
+            onClick={onClick}
+            className={`block px-3 py-2 rounded-lg text-sm transition-colors ${
+              active
+                ? 'bg-emerald-50 text-emerald-700 font-medium'
+                : 'text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {it.label}
+          </Link>
+        )
+      })}
+    </nav>
+  )
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      {/* Top header */}
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
+        <div className="flex items-center justify-between h-14 px-4">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setDrawerOpen(true)}
+              className="lg:hidden p-1.5 rounded-lg hover:bg-slate-100"
+              aria-label="Mở menu"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            <span className="font-semibold text-emerald-700 tracking-tight">BẢO VỆ QUÂN NHÂN</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="hidden sm:block text-sm text-slate-600">
+              {user?.fullName} · <span className="text-slate-400">{user?.role}</span>
+            </span>
+            <Button variant="secondary" size="sm" onClick={handleLogout}>
+              Đăng xuất
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile drawer */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-slate-900/50" onClick={closeDrawer} />
+          <aside className="relative w-64 h-full bg-white shadow-xl">
+            <div className="flex items-center justify-between px-4 h-14 border-b border-slate-200">
+              <span className="font-semibold text-emerald-700">MENU</span>
+              <button onClick={closeDrawer} className="p-1.5 rounded-lg hover:bg-slate-100" aria-label="Đóng">
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <NavList onClick={closeDrawer} />
+          </aside>
+        </div>
+      )}
+
+      {/* Content + Desktop sidebar */}
+      <div className="flex">
+        <aside className="hidden lg:block w-60 shrink-0 border-r border-slate-200 bg-white min-h-[calc(100vh-3.5rem)]">
+          <NavList />
+        </aside>
+        <main className="flex-1 p-4 sm:p-6 min-w-0">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  )
+}
+</file>
+
+<file path="web-admin/src/lib/cn.ts">
+export function cn(...classes: (string | false | null | undefined)[]): string {
+  return classes.filter(Boolean).join(' ')
+}
+</file>
+
+<file path="web-admin/src/pages/BlocklistPage.tsx">
+import { useEffect, useState, type FormEvent } from 'react'
+import { blocklistApi, type Proposal } from '../api/blocklist'
+import Badge from '../components/ui/Badge'
+import Button from '../components/ui/Button'
+import Card from '../components/ui/Card'
+import Input from '../components/ui/Input'
+import Spinner from '../components/ui/Spinner'
+
+const CATEGORIES = ['GAMBLING', 'BETTING', 'SCAM', 'DRUG']
+const FILTERS = [
+  { value: 'PENDING', label: 'Chờ duyệt' },
+  { value: 'ACTIVE', label: 'Đã duyệt' },
+  { value: 'REJECTED', label: 'Từ chối' },
+]
+
+function statusColor(s: string) {
+  if (s === 'ACTIVE') return 'green' as const
+  if (s === 'REJECTED') return 'red' as const
+  return 'blue' as const
+}
+
+export default function BlocklistPage() {
+  const [items, setItems] = useState<Proposal[]>([])
+  const [status, setStatus] = useState('PENDING')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [actingId, setActingId] = useState<number | null>(null)
+
+  const [domain, setDomain] = useState('')
+  const [category, setCategory] = useState(CATEGORIES[0])
+  const [note, setNote] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [successMsg, setSuccessMsg] = useState<string | null>(null)
+
+  const load = async (s: string) => {
+    setLoading(true)
+    setError(null)
+    try {
+      setItems(await blocklistApi.proposals(s))
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Không tải được dữ liệu')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load(status)
+  }, [status])
+
+  const onPropose = async (e: FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setSuccessMsg(null)
+    setSubmitting(true)
+    try {
+      const created = await blocklistApi.propose(domain.trim(), category, note.trim())
+      setSuccessMsg(`Đã đề xuất: ${created.domain}`)
+      setDomain('')
+      setNote('')
+      if (status === 'PENDING') await load('PENDING')
+    } catch (e2) {
+      const er = e2 as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Lỗi đề xuất')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const onApprove = async (id: number) => {
+    setActingId(id)
+    setError(null)
+    try {
+      await blocklistApi.approve(id)
+      await load(status)
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Lỗi duyệt')
+    } finally {
+      setActingId(null)
+    }
+  }
+
+  const onReject = async (id: number) => {
+    setActingId(id)
+    setError(null)
+    try {
+      await blocklistApi.reject(id)
+      await load(status)
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Lỗi từ chối')
+    } finally {
+      setActingId(null)
+    }
+  }
+
+  const ActionButtons = ({ p }: { p: Proposal }) =>
+    p.status !== 'PENDING' ? (
+      <span className="text-slate-400 text-xs">—</span>
+    ) : (
+      <div className="inline-flex gap-1.5">
+        <Button size="sm" onClick={() => onApprove(p.id)} loading={actingId === p.id}>
+          Duyệt
+        </Button>
+        <Button size="sm" variant="danger" onClick={() => onReject(p.id)}>
+          Từ chối
+        </Button>
+      </div>
+    )
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold text-slate-900">Duyệt blocklist</h1>
+
+      <Card title="Đề xuất domain mới">
+        <form onSubmit={onPropose} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+          <Input
+            label="Domain"
+            value={domain}
+            onChange={(e) => setDomain(e.target.value)}
+            placeholder="vidu.com"
+            required
+          />
+          <div className="w-full">
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Nhóm</label>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Input
+            label="Ghi chú"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Không bắt buộc"
+          />
+          <Button type="submit" loading={submitting} className="w-full sm:w-auto">
+            Đề xuất
+          </Button>
+        </form>
+        {successMsg && (
+          <div className="mt-3 p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-sm text-emerald-700">
+            {successMsg}
+          </div>
+        )}
+      </Card>
+
+      {error && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {FILTERS.map((f) => (
+          <button
+            key={f.value}
+            onClick={() => setStatus(f.value)}
+            className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
+              status === f.value
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      <Card className="overflow-hidden">
+        {loading ? (
+          <div className="py-16 flex justify-center">
+            <Spinner size="lg" />
+          </div>
+        ) : items.length === 0 ? (
+          <div className="py-16 text-center text-slate-500">Không có mục nào</div>
+        ) : (
+          <>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="text-left px-4 py-2 font-medium">ID</th>
+                    <th className="text-left px-4 py-2 font-medium">Domain</th>
+                    <th className="text-left px-4 py-2 font-medium">Nhóm</th>
+                    <th className="text-left px-4 py-2 font-medium">Trạng thái</th>
+                    <th className="text-left px-4 py-2 font-medium">Version</th>
+                    <th className="text-right px-4 py-2 font-medium">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((p) => (
+                    <tr key={p.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/50">
+                      <td className="px-4 py-2.5 text-slate-500">#{p.id}</td>
+                      <td className="px-4 py-2.5 font-mono font-medium text-slate-900">{p.domain}</td>
+                      <td className="px-4 py-2.5">
+                        <Badge>{p.category}</Badge>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Badge color={statusColor(p.status)}>{p.status}</Badge>
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-600">{p.versionAdded ?? '—'}</td>
+                      <td className="px-4 py-2.5 text-right">
+                        <ActionButtons p={p} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="md:hidden divide-y divide-slate-100">
+              {items.map((p) => (
+                <div key={p.id} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono font-medium text-slate-900 break-all">{p.domain}</div>
+                      <div className="text-xs text-slate-500">
+                        #{p.id} · {p.category}
+                      </div>
+                    </div>
+                    <Badge color={statusColor(p.status)}>{p.status}</Badge>
+                  </div>
+                  <div className="text-xs text-slate-500">Version: {p.versionAdded ?? '—'}</div>
+                  {p.status === 'PENDING' && (
+                    <div className="pt-1">
+                      <ActionButtons p={p} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </Card>
+    </div>
+  )
+}
+</file>
+
+<file path="web-admin/src/pages/Login.tsx">
+import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { authApi } from '../api/auth'
+import { useAuthStore } from '../store/authStore'
+import Button from '../components/ui/Button'
+import Input from '../components/ui/Input'
+
+export default function Login() {
+  const nav = useNavigate()
+  const setLogin = useAuthStore((s) => s.setLogin)
+
+  const [step, setStep] = useState<1 | 2>(1)
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [sessionToken, setSessionToken] = useState('')
+  const [devOtp, setDevOtp] = useState<string | null>(null)
+  const [otp, setOtp] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const onLogin = async (e: FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setLoading(true)
+    try {
+      const res = await authApi.login({ username, password })
+      setSessionToken(res.sessionToken)
+      setDevOtp(res.devOtpCode)
+      setStep(2)
+    } catch (err) {
+      const e2 = err as { response?: { data?: { message?: string } } }
+      setError(e2.response?.data?.message || 'Đăng nhập thất bại')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const onOtp = async (e: FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setLoading(true)
+    try {
+      const res = await authApi.verifyOtp(sessionToken, otp)
+      localStorage.setItem('jwt', res.accessToken)
+      const user = await authApi.me()
+      setLogin(res.accessToken, user)
+      nav('/registrations', { replace: true })
+    } catch (err) {
+      localStorage.removeItem('jwt')
+      const e2 = err as { response?: { data?: { message?: string } } }
+      setError(e2.response?.data?.message || 'OTP sai hoặc đã hết hạn')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 p-4">
+      <div className="w-full max-w-sm bg-white rounded-2xl shadow-lg p-6 sm:p-8">
+        <div className="text-center mb-6">
+          <div className="text-2xl font-bold text-emerald-700 mb-1">BẢO VỆ QUÂN NHÂN</div>
+          <div className="text-sm text-slate-500">Hệ thống quản trị cán bộ</div>
+        </div>
+
+        {error && (
+          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {step === 1 && (
+          <form onSubmit={onLogin} className="space-y-4">
+            <Input
+              label="Tài khoản"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+              autoFocus
+              required
+            />
+            <Input
+              label="Mật khẩu"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+            <Button type="submit" loading={loading} className="w-full">
+              Đăng nhập
+            </Button>
+          </form>
+        )}
+
+        {step === 2 && (
+          <form onSubmit={onOtp} className="space-y-4">
+            <div className="text-sm text-slate-600">
+              Tài khoản: <span className="font-medium text-slate-900">{username}</span>
+            </div>
+            {devOtp && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+                Mã OTP (dev): <span className="font-mono font-bold">{devOtp}</span>
+              </div>
+            )}
+            <Input
+              label="Mã OTP (6 số)"
+              inputMode="numeric"
+              maxLength={6}
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+              autoFocus
+              required
+            />
+            <Button type="submit" loading={loading} disabled={otp.length !== 6} className="w-full">
+              Xác nhận
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setStep(1)
+                setOtp('')
+                setError(null)
+              }}
+              className="w-full"
+            >
+              Quay lại
+            </Button>
+          </form>
+        )}
+      </div>
+    </div>
+  )
+}
+</file>
+
+<file path="web-admin/src/pages/RegistrationList.tsx">
+import { useEffect, useState } from 'react'
+import { registrationApi, type RegistrationItem } from '../api/registration'
+import Badge from '../components/ui/Badge'
+import Button from '../components/ui/Button'
+import Card from '../components/ui/Card'
+import Modal from '../components/ui/Modal'
+import Spinner from '../components/ui/Spinner'
+
+const FILTERS = [
+  { value: 'PENDING', label: 'Chờ duyệt' },
+  { value: 'ROSTER_MISMATCH', label: 'Không khớp QS' },
+  { value: 'APPROVED', label: 'Đã duyệt' },
+  { value: 'REJECTED', label: 'Từ chối' },
+]
+
+function statusColor(s: string) {
+  if (s === 'APPROVED') return 'green' as const
+  if (s === 'REJECTED') return 'red' as const
+  if (s === 'ROSTER_MISMATCH') return 'orange' as const
+  return 'blue' as const
+}
+
+export default function RegistrationList() {
+  const [items, setItems] = useState<RegistrationItem[]>([])
+  const [status, setStatus] = useState('PENDING')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [rejecting, setRejecting] = useState<RegistrationItem | null>(null)
+  const [reason, setReason] = useState('')
+  const [actingId, setActingId] = useState<number | null>(null)
+
+  const load = async (s: string) => {
+    setLoading(true)
+    setError(null)
+    try {
+      setItems(await registrationApi.list(s))
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Không tải được dữ liệu')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load(status)
+  }, [status])
+
+  const onApprove = async (id: number) => {
+    setActingId(id)
+    setError(null)
+    try {
+      await registrationApi.approve(id)
+      await load(status)
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Lỗi duyệt')
+    } finally {
+      setActingId(null)
+    }
+  }
+
+  const onReject = async () => {
+    if (!rejecting) return
+    setActingId(rejecting.id)
+    setError(null)
+    try {
+      await registrationApi.reject(rejecting.id, reason)
+      setRejecting(null)
+      setReason('')
+      await load(status)
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Lỗi từ chối')
+    } finally {
+      setActingId(null)
+    }
+  }
+
+  const ActionButtons = ({ r }: { r: RegistrationItem }) =>
+    r.status === 'APPROVED' || r.status === 'REJECTED' ? (
+      <span className="text-slate-400 text-xs">—</span>
+    ) : (
+      <div className="inline-flex gap-1.5">
+        <Button size="sm" onClick={() => onApprove(r.id)} loading={actingId === r.id}>
+          Duyệt
+        </Button>
+        <Button size="sm" variant="danger" onClick={() => setRejecting(r)}>
+          Từ chối
+        </Button>
+      </div>
+    )
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-xl font-semibold text-slate-900 mb-3">Duyệt đăng ký</h1>
+        <div className="flex flex-wrap gap-2">
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              onClick={() => setStatus(f.value)}
+              className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
+                status === f.value
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <Card className="overflow-hidden">
+        {loading ? (
+          <div className="py-16 flex justify-center">
+            <Spinner size="lg" />
+          </div>
+        ) : items.length === 0 ? (
+          <div className="py-16 text-center text-slate-500">Không có đơn nào</div>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="text-left px-4 py-2 font-medium">ID</th>
+                    <th className="text-left px-4 py-2 font-medium">Họ tên</th>
+                    <th className="text-left px-4 py-2 font-medium">Số hiệu</th>
+                    <th className="text-left px-4 py-2 font-medium">Đơn vị</th>
+                    <th className="text-left px-4 py-2 font-medium">Máy</th>
+                    <th className="text-left px-4 py-2 font-medium">Trạng thái</th>
+                    <th className="text-right px-4 py-2 font-medium">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((r) => (
+                    <tr key={r.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/50">
+                      <td className="px-4 py-2.5 text-slate-500">#{r.id}</td>
+                      <td className="px-4 py-2.5 font-medium text-slate-900">{r.soldierName}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{r.serviceNumber}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{r.unitName}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{r.deviceModel}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex gap-1 flex-wrap">
+                          <Badge color={statusColor(r.status)}>{r.status}</Badge>
+                          {!r.rosterMatch && <Badge color="orange">Không khớp</Badge>}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <ActionButtons r={r} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile cards */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {items.map((r) => (
+                <div key={r.id} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-medium text-slate-900">{r.soldierName}</div>
+                      <div className="text-xs text-slate-500">
+                        #{r.id} · {r.serviceNumber}
+                      </div>
+                    </div>
+                    <Badge color={statusColor(r.status)}>{r.status}</Badge>
+                  </div>
+                  <div className="text-sm text-slate-600">
+                    {r.unitName} · {r.deviceModel}
+                  </div>
+                  {!r.rosterMatch && <Badge color="orange">Không khớp quân số</Badge>}
+                  {r.status !== 'APPROVED' && r.status !== 'REJECTED' && (
+                    <div className="pt-2">
+                      <ActionButtons r={r} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </Card>
+
+      <Modal
+        open={!!rejecting}
+        title={`Từ chối: ${rejecting?.soldierName ?? ''}`}
+        onClose={() => {
+          setRejecting(null)
+          setReason('')
+        }}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setRejecting(null)
+                setReason('')
+              }}
+            >
+              Hủy
+            </Button>
+            <Button variant="danger" onClick={onReject} loading={actingId === rejecting?.id}>
+              Từ chối
+            </Button>
+          </>
+        }
+      >
+        <label className="block text-sm font-medium text-slate-700 mb-1.5">Lý do</label>
+        <textarea
+          rows={3}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+          placeholder="Nhập lý do từ chối"
+        />
+      </Modal>
+    </div>
+  )
+}
+</file>
+
+<file path="web-admin/src/store/authStore.ts">
+import { create } from 'zustand'
+import { type MeResponse } from '../api/auth'
+
+function base64UrlDecode(str: string): string {
+  let b64 = str.replace(/-/g, '+').replace(/_/g, '/')
+  while (b64.length % 4) b64 += '='
+  return atob(b64)
+}
+
+function isJwtExpired(jwt: string): boolean {
+  try {
+    const payload = JSON.parse(base64UrlDecode(jwt.split('.')[1])) as { exp?: number }
+    if (!payload.exp) return false
+    return payload.exp * 1000 < Date.now() + 30_000
+  } catch {
+    return true
+  }
+}
+
+function readInitialJwt(): string | null {
+  const jwt = localStorage.getItem('jwt')
+  if (!jwt) return null
+  if (isJwtExpired(jwt)) {
+    localStorage.removeItem('jwt')
+    localStorage.removeItem('user')
+    return null
+  }
+  return jwt
+}
+
+function readInitialUser(): MeResponse | null {
+  try {
+    const raw = localStorage.getItem('user')
+    return raw ? (JSON.parse(raw) as MeResponse) : null
+  } catch {
+    return null
+  }
+}
+
+interface AuthState {
+  jwt: string | null
+  user: MeResponse | null
+  setLogin: (jwt: string, user: MeResponse) => void
+  setUser: (user: MeResponse) => void
+  logout: () => void
+}
+
+export const useAuthStore = create<AuthState>((set) => {
+  const initialJwt = readInitialJwt()
+  const initialUser = initialJwt ? readInitialUser() : null
+
+  return {
+    jwt: initialJwt,
+    user: initialUser,
+    setLogin: (jwt, user) => {
+      localStorage.setItem('jwt', jwt)
+      localStorage.setItem('user', JSON.stringify(user))
+      set({ jwt, user })
+    },
+    setUser: (user) => {
+      localStorage.setItem('user', JSON.stringify(user))
+      set({ user })
+    },
+    logout: () => {
+      localStorage.removeItem('jwt')
+      localStorage.removeItem('user')
+      set({ jwt: null, user: null })
+    },
+  }
+})
+</file>
+
+<file path="web-admin/src/index.css">
+@import "tailwindcss";
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html, body, #root {
+  min-height: 100vh;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
 </file>
 
 <file path="web-admin/.env.development">
@@ -5144,75 +6993,6 @@ export default defineConfig([
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-</file>
-
-<file path="web-admin/nginx.conf">
-server {
-  listen 80;
-  root /usr/share/nginx/html;
-  index index.html;
-
-  # SPA fallback
-  location / {
-    try_files $uri $uri/ /index.html;
-  }
-
-  # Proxy API sang backend container
-  location /api/ {
-    proxy_pass http://backend:8080/api/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_read_timeout 60s;
-  }
-
-  # Uploads
-  location /uploads/ {
-    proxy_pass http://backend:8080/uploads/;
-  }
-}
-</file>
-
-<file path="web-admin/package.json">
-{
-  "name": "web-admin",
-  "private": true,
-  "version": "0.0.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "lint": "eslint .",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@tanstack/react-query": "^5.108.4",
-    "antd": "^6.7.2",
-    "axios": "^1.21.1",
-    "dayjs": "^1.11.23",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
-    "recharts": "^3.11.3",
-    "zustand": "^5.1.0"
-  },
-  "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "eslint": "^10.15.0",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "eslint-plugin-react-refresh": "^0.5.8",
-    "globals": "^17.14.0",
-    "typescript": "~6.0.3",
-    "typescript-eslint": "^8.73.0",
-    "vite": "^8.4.0"
-  }
-}
 </file>
 
 <file path="web-admin/README.md">
@@ -5358,47 +7138,53 @@ export default defineConfig([
 }
 </file>
 
-<file path="web-admin/vite.config.ts">
-import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
-
-// https://vite.dev/config/
-export default defineConfig({
-  plugins: [react()],
-})
-</file>
-
 <file path="android/app/src/main/java/vn/quankhu/baove/app/MainActivity.java">
 package vn.quankhu.baove.app;
 
 import android.Manifest;
-import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.activity.result.ActivityResultCaller;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
 
+import java.util.concurrent.Executors;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import vn.quankhu.baove.app.api.ApiClient;
+import vn.quankhu.baove.app.api.dto.RegisterResponse;
+import vn.quankhu.baove.app.data.AppDatabase;
+import vn.quankhu.baove.app.data.BlocklistSyncManager;
+import vn.quankhu.baove.app.ui.RegisterActivity;
+import vn.quankhu.baove.app.util.Prefs;
 import vn.quankhu.baove.app.vpn.LocalVpnService;
 
 public class MainActivity extends AppCompatActivity {
 
-    private TextView tvStatus;
+    private TextView tvStatus, tvBlocklist, tvMachine, tvRegisterStatus;
+    private Button btnSync, btnRegister, btnCheck, btnVpn, btnStopVpn;
+    private ProgressBar progress;
+
+    private boolean vpnRunning = false;
+
     private ActivityResultLauncher<Intent> vpnConsentLauncher;
     private ActivityResultLauncher<String> notifPermLauncher;
+    private ActivityResultLauncher<Intent> registerLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -5406,110 +7192,412 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         tvStatus = findViewById(R.id.tvStatus);
-        Button btnStart = findViewById(R.id.btnStart);
-        Button btnStop = findViewById(R.id.btnStop);
+        tvBlocklist = findViewById(R.id.tvBlocklist);
+        tvMachine = findViewById(R.id.tvMachine);
+        tvRegisterStatus = findViewById(R.id.tvRegisterStatus);
+        btnSync = findViewById(R.id.btnSync);
+        btnRegister = findViewById(R.id.btnRegister);
+        btnCheck = findViewById(R.id.btnCheck);
+        btnVpn = findViewById(R.id.btnVpn);
+        btnStopVpn = findViewById(R.id.btnStopVpn);
+        progress = findViewById(R.id.progress);
 
         vpnConsentLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
-                result -> {
-                    if(result.getResultCode() == Activity.RESULT_OK)
-                        startVpn();
-                    else {
-                        Toast.makeText(this, "Bạn đã từ chối cấp quyền VPN", Toast.LENGTH_LONG).show();
-                        tvStatus.setText("VPN chưa được cấp quyền");
-                    }
+                r -> {
+                    if (r.getResultCode() == RESULT_OK) startVpn();
                 });
-
         notifPermLauncher = registerForActivityResult(
-              new ActivityResultContracts.RequestPermission(),
-              granted -> {
-                  if(!granted)
-                      Toast.makeText(this, "Cần quyền thông báo để VPN chạy nền", Toast.LENGTH_LONG).show();
-                  requestVpnPermission();
-              });
+                new ActivityResultContracts.RequestPermission(),
+                granted -> requestVpnPermission());
+        registerLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                r -> refreshMachineInfo());
 
-        btnStart.setOnClickListener(v-> {
-            if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                   notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
-            else
+        btnSync.setOnClickListener(v -> syncBlocklist());
+        btnRegister.setOnClickListener(v ->
+                registerLauncher.launch(new Intent(this, RegisterActivity.class)));
+        btnCheck.setOnClickListener(v -> checkRegisterStatus());
+        btnVpn.setOnClickListener(v -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            } else {
                 requestVpnPermission();
+            }
+        });
+        btnStopVpn.setOnClickListener(v -> stopVpn());
+
+        // Long press vào status bar để đổi base URL
+        tvStatus.setOnLongClickListener(v -> {
+            showEditBaseUrlDialog();
+            return true;
         });
 
-        btnStop.setOnClickListener(v -> stopVpn());
+        refreshMachineInfo();
+        refreshBlocklistInfo();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshMachineInfo();
+        refreshVpnState();
+    }
+
+    private void refreshVpnState() {
+        boolean running = Prefs.isVpnRunning(this);
+        if (running) {
+            btnVpn.setVisibility(View.GONE);
+            btnStopVpn.setVisibility(View.VISIBLE);
+            tvStatus.setText("VPN đang chạy");
+        } else {
+            btnVpn.setVisibility(View.VISIBLE);
+            btnStopVpn.setVisibility(View.GONE);
+        }
+    }
+
+    private void refreshMachineInfo() {
+        String machineCode = Prefs.getMachineCode(this);
+        String status = Prefs.getLastStatus(this);
+        if (machineCode == null || machineCode.isEmpty()) {
+            tvMachine.setText("Chưa đăng ký máy");
+            tvRegisterStatus.setText("");
+            btnCheck.setEnabled(false);
+        } else {
+            tvMachine.setText("Mã máy: " + machineCode);
+            tvRegisterStatus.setText("Trạng thái: " + (status == null ? "—" : status));
+            btnCheck.setEnabled(true);
+        }
+    }
+
+    private void refreshBlocklistInfo() {
+        int version = Prefs.getBlocklistVersion(this);
+        // Hiển thị tạm version + "..." trong lúc query
+        tvBlocklist.setText(getString(R.string.status_blocklist_format, version, 0));
+
+        new Thread(() -> {
+            int count = 0;
+            try {
+                count = AppDatabase.get(this).blocklistDao().count();
+            } catch (Exception e) {
+                android.util.Log.w("MainActivity", "count blocklist fail: " + e.getMessage());
+            }
+            final int finalCount = count;
+            runOnUiThread(() ->
+                    tvBlocklist.setText(getString(R.string.status_blocklist_format, version, finalCount))
+            );
+        }, "count-blocklist").start();
+    }
+
+    private void syncBlocklist() {
+        progress.setVisibility(View.VISIBLE);
+        btnSync.setEnabled(false);
+        tvStatus.setText("Đang tải blocklist...");
+        BlocklistSyncManager.sync(this, (ok, version, count, error) -> runOnUiThread(() -> {
+            progress.setVisibility(View.GONE);
+            btnSync.setEnabled(true);
+            if (ok) {
+                tvStatus.setText("✓ Đã tải blocklist");
+                // Dùng count có sẵn, không cần query lại DB
+                tvBlocklist.setText(getString(R.string.status_blocklist_format, version, count));
+                Toast.makeText(this, "Đã tải " + count + " domain (v" + version + ")",
+                        Toast.LENGTH_SHORT).show();
+            } else {
+                tvStatus.setText("✗ Lỗi tải blocklist: " + error);
+            }
+        }));
+    }
+
+    private void checkRegisterStatus() {
+        String machineCode = Prefs.getMachineCode(this);
+        if (machineCode == null) return;
+        progress.setVisibility(View.VISIBLE);
+        btnCheck.setEnabled(false);
+        try {
+            ApiClient.get(this).status(machineCode).enqueue(new Callback<RegisterResponse>() {
+                @Override
+                public void onResponse(Call<RegisterResponse> call, Response<RegisterResponse> res) {
+                    progress.setVisibility(View.GONE);
+                    btnCheck.setEnabled(true);
+                    if (!res.isSuccessful() || res.body() == null) {
+                        tvRegisterStatus.setText("Không kiểm tra được (HTTP " + res.code() + ")");
+                        return;
+                    }
+                    RegisterResponse b = res.body();
+                    Prefs.setLastStatus(MainActivity.this, b.status);
+                    tvRegisterStatus.setText("Trạng thái: " + b.status + " — " + b.message);
+                }
+
+                @Override
+                public void onFailure(Call<RegisterResponse> call, Throwable t) {
+                    progress.setVisibility(View.GONE);
+                    btnCheck.setEnabled(true);
+                    tvRegisterStatus.setText("Lỗi mạng: " + t.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            progress.setVisibility(View.GONE);
+            btnCheck.setEnabled(true);
+            tvRegisterStatus.setText("Lỗi: " + e.getMessage());
+        }
     }
 
     private void requestVpnPermission() {
-        Intent consent = VpnService.prepare(this);
-        if(consent != null)
-            vpnConsentLauncher.launch(consent);
-        else
-            startVpn();
+        Intent intent = VpnService.prepare(this);
+        if (intent != null) vpnConsentLauncher.launch(intent);
+        else startVpn();
     }
 
     private void startVpn() {
-        Intent intent = new Intent(this, LocalVpnService.class);
-        intent.setAction(LocalVpnService.ACTION_START);
-        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            startForegroundService(intent);
-        else
-            startService(intent);
-        tvStatus.setText("VPN đang bật");
-        Toast.makeText(this, "Đang bật VPN...", Toast.LENGTH_SHORT).show();
+        Intent i = new Intent(this, LocalVpnService.class);
+        i.setAction(LocalVpnService.ACTION_START);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
+        else startService(i);
+        vpnRunning = true;
+        btnVpn.setVisibility(View.GONE);
+        btnStopVpn.setVisibility(View.VISIBLE);
+        tvStatus.setText("VPN đang chạy");
     }
 
     private void stopVpn() {
-        Intent intent = new Intent(this, LocalVpnService.class);
-        intent.setAction(LocalVpnService.ACTION_STOP);
-        startService(intent);
+        Intent i = new Intent(this, LocalVpnService.class);
+        i.setAction(LocalVpnService.ACTION_STOP);
+        startService(i);
+        vpnRunning = false;
+        btnVpn.setVisibility(View.VISIBLE);
+        btnStopVpn.setVisibility(View.GONE);
         tvStatus.setText("VPN đã tắt");
+    }
+
+    private void showEditBaseUrlDialog() {
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        et.setText(Prefs.getBaseUrl(this));
+        new AlertDialog.Builder(this)
+                .setTitle("Server API base URL")
+                .setMessage("Emulator: http://10.0.2.2:8080\nMáy thật: http://192.168.x.x:8080")
+                .setView(et)
+                .setPositiveButton("Lưu", (d, w) -> {
+                    Prefs.setBaseUrl(this, et.getText().toString());
+                    ApiClient.invalidate();
+                    Toast.makeText(this, "Đã cập nhật", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
     }
 }
 </file>
 
 <file path="android/app/src/main/res/layout/activity_main.xml">
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/main"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/slate_50">
 
-    <TextView
-        android:id="@+id/tvStatus"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="VPN chưa bật"
-        android:textSize="18sp"
-        app:layout_constraintBottom_toTopOf="@id/btnStart"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintVertical_chainStyle="packed" />
+    <com.google.android.material.appbar.MaterialToolbar
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:background="@color/emerald_600"
+        app:title="@string/main_title"
+        app:titleTextColor="@color/white"/>
 
-    <Button
-        android:id="@+id/btnStart"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:text="Bật bảo vệ VPN"
-        app:layout_constraintBottom_toTopOf="@id/btnStop"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/tvStatus" />
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
-    <Button
-        android:id="@+id/btnStop"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:text="Tắt VPN"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/btnStart" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-</androidx.constraintlayout.widget.ConstraintLayout>
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:id="@+id/tvStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Sẵn sàng"
+                        android:textColor="@color/slate_900"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp"/>
+
+                    <TextView
+                        android:id="@+id/tvBlocklist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/slate_700"
+                        android:layout_marginBottom="4dp"
+                        android:text="Blocklist: v0 — 0 domain"/>
+
+                    <TextView
+                        android:id="@+id/tvMachine"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/slate_500"
+                        android:textSize="12sp"
+                        android:text="Chưa đăng ký máy"/>
+
+                    <TextView
+                        android:id="@+id/tvRegisterStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/slate_500"
+                        android:textSize="12sp"
+                        android:layout_marginTop="2dp"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Blocklist"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp"
+                        android:textColor="@color/slate_900"/>
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSync"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:text="@string/btn_sync_blocklist"
+                            app:cornerRadius="10dp"
+                            app:backgroundTint="@color/emerald_600"/>
+                        <ProgressBar
+                            android:id="@+id/progress"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:layout_gravity="center"
+                            android:visibility="gone"/>
+                    </FrameLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Đăng ký &amp; kiểm tra"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp"
+                        android:textColor="@color/slate_900"/>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRegister"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="@string/btn_register"
+                        android:layout_marginBottom="8dp"
+                        app:cornerRadius="10dp"
+                        app:backgroundTint="@color/emerald_600"/>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCheck"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="@string/btn_check_status"
+                        android:enabled="false"
+                        app:cornerRadius="10dp"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="VPN bảo vệ"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp"
+                        android:textColor="@color/slate_900"/>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnVpn"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="@string/btn_vpn_on"
+                        app:cornerRadius="10dp"
+                        app:backgroundTint="@color/emerald_600"/>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnStopVpn"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="@string/btn_vpn_off"
+                        android:visibility="gone"
+                        app:cornerRadius="10dp"
+                        app:backgroundTint="@color/red_600"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="Mẹo: giữ 3 giây vào dòng trạng thái để đổi server API"
+                android:textSize="11sp"
+                android:textColor="@color/slate_500"
+                android:gravity="center"/>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>
 </file>
 
 <file path="android/app/src/main/AndroidManifest.xml">
@@ -5519,17 +7607,11 @@ public class MainActivity extends AppCompatActivity {
 
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-
-    <queries>
-        <intent>
-            <action android:name="android.net.VpnService"/>
-        </intent>
-    </queries>
 
     <application
         android:allowBackup="true"
@@ -5537,19 +7619,27 @@ public class MainActivity extends AppCompatActivity {
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.PhanMemBaoVeQuanNhan">
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ui.RegisterActivity"
+            android:exported="false"
+            android:label="@string/register_title"
+            android:windowSoftInputMode="adjustResize"/>
+
         <service
             android:name=".vpn.LocalVpnService"
             android:permission="android.permission.BIND_VPN_SERVICE"
@@ -5558,10 +7648,11 @@ public class MainActivity extends AppCompatActivity {
             <intent-filter>
                 <action android:name="android.net.VpnService"/>
             </intent-filter>
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="vpn"/>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="vpn"/>
         </service>
     </application>
-
 </manifest>
 </file>
 
@@ -5572,28 +7663,34 @@ plugins {
 
 android {
     namespace = "vn.quankhu.baove.app"
-    compileSdk {
-        version = release(37)
-    }
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "vn.quankhu.baove.app"
         minSdk = 28
-        targetSdk = 37
+        targetSdk = 35
         versionCode = 1
-        versionName = "1.0"
-
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Đổi khi test máy thật: http://192.168.x.x:8080
+        buildConfigField("String", "API_BASE", "\"http://10.0.2.2:8080\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
         release {
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -5608,15 +7705,19 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(libs.ext.junit)
-    implementation("androidx.work:work-runtime:2.9.1")
-    implementation("androidx.room:room-runtime:2.6.1")
-    annotationProcessor("androidx.room:room-compiler:2.6.1")
+
+    // Network
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
-    implementation("com.google.zxing:core:3.5.3")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+
+    // Room
+    implementation("androidx.room:room-runtime:2.6.1")
+    annotationProcessor("androidx.room:room-compiler:2.6.1")
+
+    // WorkManager (giữ cho Phase D)
+    implementation("androidx.work:work-runtime:2.9.1")
 }
 </file>
 
@@ -5715,6 +7816,165 @@ volumes:
   uploads_data:
 </file>
 
+<file path="web-admin/src/App.tsx">
+import { type ReactElement, useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import Login from './pages/Login'
+import AppLayout from './components/AppLayout'
+import RegistrationList from './pages/RegistrationList'
+import BlocklistPage from './pages/BlocklistPage'
+import { useAuthStore } from './store/authStore'
+import { authApi } from './api/auth'
+import Spinner from './components/ui/Spinner'
+
+function RequireAuth({ children }: { children: ReactElement }) {
+  const jwt = useAuthStore((s) => s.jwt)
+  const user = useAuthStore((s) => s.user)
+  const setUser = useAuthStore((s) => s.setUser)
+  const logout = useAuthStore((s) => s.logout)
+
+  const needsHydration = !!jwt && !user
+
+  useEffect(() => {
+    if (!needsHydration) return
+    let cancelled = false
+    authApi
+      .me()
+      .then((u) => {
+        if (!cancelled) setUser(u)
+      })
+      .catch(() => {
+        if (!cancelled) logout()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [needsHydration, setUser, logout])
+
+  if (!jwt) return <Navigate to="/login" replace />
+  if (needsHydration) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Spinner size="lg" />
+      </div>
+    )
+  }
+  return children
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route
+          element={
+            <RequireAuth>
+              <AppLayout />
+            </RequireAuth>
+          }
+        >
+          <Route path="/registrations" element={<RegistrationList />} />
+          <Route path="/blocklist" element={<BlocklistPage />} />
+          <Route path="/" element={<Navigate to="/registrations" replace />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  )
+}
+</file>
+
+<file path="web-admin/src/main.tsx">
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import App from './App'
+import './index.css'
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)
+</file>
+
+<file path="web-admin/nginx.conf">
+server {
+  listen 80;
+  root /usr/share/nginx/html;
+  index index.html;
+
+  # SPA fallback
+  location / {
+    try_files $uri $uri/ /index.html;
+  }
+
+  # Proxy API sang backend container
+  location /api/ {
+    proxy_pass http://backend:8080/api/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 60s;
+  }
+
+  # Uploads
+  location /uploads/ {
+    proxy_pass http://backend:8080/uploads/;
+  }
+}
+</file>
+
+<file path="web-admin/package.json">
+{
+  "name": "web-admin",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "eslint .",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "axios": "^1.21.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "eslint": "^10.15.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.14.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.73.0",
+    "vite": "^8.4.0"
+  }
+}
+</file>
+
+<file path="web-admin/vite.config.ts">
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+})
+</file>
+
 <file path=".gitignore">
 # Java / Gradle
 .gradle/
@@ -5769,6 +8029,59 @@ desktop.ini
 
 ## Hướng dẫn
 Xem `docs/HUONG-DAN-TRIEN-KHAI.md`
+</file>
+
+<file path="backend/src/main/resources/application.yml">
+server:
+  port: 8080
+  error:
+    include-message: always #Tắt khi chạy chính
+    include-binding-errors: always
+
+spring:
+  application:
+    name: baove-backend
+  datasource:
+    url: jdbc:postgresql://localhost:5432/baove
+    username: baove
+    password: baove_dev
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+
+app:
+  jwt:
+    secret: dev-secret-change-in-prod-please-32bytes-min
+    expire-minutes: 120
+  auth:
+    otp-required: true
+    expose-otp: true # CHỈ DEV - trả OTP trong response để test
+    session-ttl-minutes: 10
+  device:
+    machine-code-secret: 2gTSsgZiFHCm6DKFaUAEVRy6wwn9WPROD9kXiyDI4C1
+  upload:
+    dir: uploads
+  weekend:
+    start-day: SATURDAY
+    end-day: SUNDAY
+  heartbeat:
+    interval-seconds: 300
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    root: INFO
+    vn.quankhu.baove: DEBUG
 </file>
 
 <file path="backend/src/main/java/vn/quankhu/baove/SecurityConfig.java">
@@ -5857,59 +8170,6 @@ public class SecurityConfig {
         return http.build();
     }
 }
-</file>
-
-<file path="backend/src/main/resources/application.yml">
-server:
-  port: 8080
-  error:
-    include-message: always #Tắt khi chạy chính
-    include-binding-errors: always
-
-spring:
-  application:
-    name: baove-backend
-  datasource:
-    url: jdbc:postgresql://localhost:5432/baove
-    username: baove
-    password: baove_dev
-  jpa:
-    hibernate:
-      ddl-auto: none
-    open-in-view: false
-  flyway:
-    enabled: true
-    baseline-on-migrate: true
-    locations: classpath:db/migration
-
-app:
-  jwt:
-    secret: dev-secret-change-in-prod-please-32bytes-min
-    expire-minutes: 120
-  auth:
-    otp-required: true
-    expose-otp: true # CHỈ DEV - trả OTP trong response để test
-    session-ttl-minutes: 10
-  device:
-    machine-code-secret: 2gTSsgZiFHCm6DKFaUAEVRy6wwn9WPROD9kXiyDI4C1
-  upload:
-    dir: uploads
-  weekend:
-    start-day: SATURDAY
-    end-day: SUNDAY
-  heartbeat:
-    interval-seconds: 300
-
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info
-
-logging:
-  level:
-    root: INFO
-    vn.quankhu.baove: DEBUG
 </file>
 
 </files>

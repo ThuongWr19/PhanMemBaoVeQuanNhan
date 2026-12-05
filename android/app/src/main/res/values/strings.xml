@@ -1,3 +1,19 @@
 <resources>
     <string name="app_name">PhanMemBaoVeQuanNhan</string>
+
+    <string name="register_title">Đăng ký quân nhân</string>
+    <string name="main_title">Bảo vệ quân nhân</string>
+
+    <string name="btn_sync_blocklist">Tải blocklist</string>
+    <string name="btn_register">Đăng ký</string>
+    <string name="btn_check_status">Kiểm tra trạng thái</string>
+    <string name="btn_vpn_on">Bật VPN</string>
+    <string name="btn_vpn_off">Tắt VPN</string>
+    <string name="btn_submit_register">Gửi đăng ký</string>
+    <string name="btn_cancel">Hủy</string>
+    <string name="btn_copy">Sao chép</string>
+    <string name="btn_ok">OK</string>
+
+    <string name="status_no_register">Chưa đăng ký</string>
+    <string name="status_blocklist_format">Blocklist: v%1$d — %2$d domain</string>
 </resources>

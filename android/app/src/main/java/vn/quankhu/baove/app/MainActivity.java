@@ -1,33 +1,49 @@
 package vn.quankhu.baove.app;
 
 import android.Manifest;
-import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.activity.result.ActivityResultCaller;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
 
+import java.util.concurrent.Executors;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import vn.quankhu.baove.app.api.ApiClient;
+import vn.quankhu.baove.app.api.dto.RegisterResponse;
+import vn.quankhu.baove.app.data.AppDatabase;
+import vn.quankhu.baove.app.data.BlocklistSyncManager;
+import vn.quankhu.baove.app.ui.RegisterActivity;
+import vn.quankhu.baove.app.util.Prefs;
 import vn.quankhu.baove.app.vpn.LocalVpnService;
 
 public class MainActivity extends AppCompatActivity {
 
-    private TextView tvStatus;
+    private TextView tvStatus, tvBlocklist, tvMachine, tvRegisterStatus;
+    private Button btnSync, btnRegister, btnCheck, btnVpn, btnStopVpn;
+    private ProgressBar progress;
+
+    private boolean vpnRunning = false;
+
     private ActivityResultLauncher<Intent> vpnConsentLauncher;
     private ActivityResultLauncher<String> notifPermLauncher;
+    private ActivityResultLauncher<Intent> registerLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -35,62 +51,199 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         tvStatus = findViewById(R.id.tvStatus);
-        Button btnStart = findViewById(R.id.btnStart);
-        Button btnStop = findViewById(R.id.btnStop);
+        tvBlocklist = findViewById(R.id.tvBlocklist);
+        tvMachine = findViewById(R.id.tvMachine);
+        tvRegisterStatus = findViewById(R.id.tvRegisterStatus);
+        btnSync = findViewById(R.id.btnSync);
+        btnRegister = findViewById(R.id.btnRegister);
+        btnCheck = findViewById(R.id.btnCheck);
+        btnVpn = findViewById(R.id.btnVpn);
+        btnStopVpn = findViewById(R.id.btnStopVpn);
+        progress = findViewById(R.id.progress);
 
         vpnConsentLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
-                result -> {
-                    if(result.getResultCode() == Activity.RESULT_OK)
-                        startVpn();
-                    else {
-                        Toast.makeText(this, "Bạn đã từ chối cấp quyền VPN", Toast.LENGTH_LONG).show();
-                        tvStatus.setText("VPN chưa được cấp quyền");
-                    }
+                r -> {
+                    if (r.getResultCode() == RESULT_OK) startVpn();
                 });
-
         notifPermLauncher = registerForActivityResult(
-              new ActivityResultContracts.RequestPermission(),
-              granted -> {
-                  if(!granted)
-                      Toast.makeText(this, "Cần quyền thông báo để VPN chạy nền", Toast.LENGTH_LONG).show();
-                  requestVpnPermission();
-              });
+                new ActivityResultContracts.RequestPermission(),
+                granted -> requestVpnPermission());
+        registerLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                r -> refreshMachineInfo());
 
-        btnStart.setOnClickListener(v-> {
-            if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                   notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
-            else
+        btnSync.setOnClickListener(v -> syncBlocklist());
+        btnRegister.setOnClickListener(v ->
+                registerLauncher.launch(new Intent(this, RegisterActivity.class)));
+        btnCheck.setOnClickListener(v -> checkRegisterStatus());
+        btnVpn.setOnClickListener(v -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            } else {
                 requestVpnPermission();
+            }
+        });
+        btnStopVpn.setOnClickListener(v -> stopVpn());
+
+        // Long press vào status bar để đổi base URL
+        tvStatus.setOnLongClickListener(v -> {
+            showEditBaseUrlDialog();
+            return true;
         });
 
-        btnStop.setOnClickListener(v -> stopVpn());
+        refreshMachineInfo();
+        refreshBlocklistInfo();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshMachineInfo();
+        refreshVpnState();
+    }
+
+    private void refreshVpnState() {
+        boolean running = Prefs.isVpnRunning(this);
+        if (running) {
+            btnVpn.setVisibility(View.GONE);
+            btnStopVpn.setVisibility(View.VISIBLE);
+            tvStatus.setText("VPN đang chạy");
+        } else {
+            btnVpn.setVisibility(View.VISIBLE);
+            btnStopVpn.setVisibility(View.GONE);
+        }
+    }
+
+    private void refreshMachineInfo() {
+        String machineCode = Prefs.getMachineCode(this);
+        String status = Prefs.getLastStatus(this);
+        if (machineCode == null || machineCode.isEmpty()) {
+            tvMachine.setText("Chưa đăng ký máy");
+            tvRegisterStatus.setText("");
+            btnCheck.setEnabled(false);
+        } else {
+            tvMachine.setText("Mã máy: " + machineCode);
+            tvRegisterStatus.setText("Trạng thái: " + (status == null ? "—" : status));
+            btnCheck.setEnabled(true);
+        }
+    }
+
+    private void refreshBlocklistInfo() {
+        int version = Prefs.getBlocklistVersion(this);
+        // Hiển thị tạm version + "..." trong lúc query
+        tvBlocklist.setText(getString(R.string.status_blocklist_format, version, 0));
+
+        new Thread(() -> {
+            int count = 0;
+            try {
+                count = AppDatabase.get(this).blocklistDao().count();
+            } catch (Exception e) {
+                android.util.Log.w("MainActivity", "count blocklist fail: " + e.getMessage());
+            }
+            final int finalCount = count;
+            runOnUiThread(() ->
+                    tvBlocklist.setText(getString(R.string.status_blocklist_format, version, finalCount))
+            );
+        }, "count-blocklist").start();
+    }
+
+    private void syncBlocklist() {
+        progress.setVisibility(View.VISIBLE);
+        btnSync.setEnabled(false);
+        tvStatus.setText("Đang tải blocklist...");
+        BlocklistSyncManager.sync(this, (ok, version, count, error) -> runOnUiThread(() -> {
+            progress.setVisibility(View.GONE);
+            btnSync.setEnabled(true);
+            if (ok) {
+                tvStatus.setText("✓ Đã tải blocklist");
+                // Dùng count có sẵn, không cần query lại DB
+                tvBlocklist.setText(getString(R.string.status_blocklist_format, version, count));
+                Toast.makeText(this, "Đã tải " + count + " domain (v" + version + ")",
+                        Toast.LENGTH_SHORT).show();
+            } else {
+                tvStatus.setText("✗ Lỗi tải blocklist: " + error);
+            }
+        }));
+    }
+
+    private void checkRegisterStatus() {
+        String machineCode = Prefs.getMachineCode(this);
+        if (machineCode == null) return;
+        progress.setVisibility(View.VISIBLE);
+        btnCheck.setEnabled(false);
+        try {
+            ApiClient.get(this).status(machineCode).enqueue(new Callback<RegisterResponse>() {
+                @Override
+                public void onResponse(Call<RegisterResponse> call, Response<RegisterResponse> res) {
+                    progress.setVisibility(View.GONE);
+                    btnCheck.setEnabled(true);
+                    if (!res.isSuccessful() || res.body() == null) {
+                        tvRegisterStatus.setText("Không kiểm tra được (HTTP " + res.code() + ")");
+                        return;
+                    }
+                    RegisterResponse b = res.body();
+                    Prefs.setLastStatus(MainActivity.this, b.status);
+                    tvRegisterStatus.setText("Trạng thái: " + b.status + " — " + b.message);
+                }
+
+                @Override
+                public void onFailure(Call<RegisterResponse> call, Throwable t) {
+                    progress.setVisibility(View.GONE);
+                    btnCheck.setEnabled(true);
+                    tvRegisterStatus.setText("Lỗi mạng: " + t.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            progress.setVisibility(View.GONE);
+            btnCheck.setEnabled(true);
+            tvRegisterStatus.setText("Lỗi: " + e.getMessage());
+        }
     }
 
     private void requestVpnPermission() {
-        Intent consent = VpnService.prepare(this);
-        if(consent != null)
-            vpnConsentLauncher.launch(consent);
-        else
-            startVpn();
+        Intent intent = VpnService.prepare(this);
+        if (intent != null) vpnConsentLauncher.launch(intent);
+        else startVpn();
     }
 
     private void startVpn() {
-        Intent intent = new Intent(this, LocalVpnService.class);
-        intent.setAction(LocalVpnService.ACTION_START);
-        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            startForegroundService(intent);
-        else
-            startService(intent);
-        tvStatus.setText("VPN đang bật");
-        Toast.makeText(this, "Đang bật VPN...", Toast.LENGTH_SHORT).show();
+        Intent i = new Intent(this, LocalVpnService.class);
+        i.setAction(LocalVpnService.ACTION_START);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
+        else startService(i);
+        vpnRunning = true;
+        btnVpn.setVisibility(View.GONE);
+        btnStopVpn.setVisibility(View.VISIBLE);
+        tvStatus.setText("VPN đang chạy");
     }
 
     private void stopVpn() {
-        Intent intent = new Intent(this, LocalVpnService.class);
-        intent.setAction(LocalVpnService.ACTION_STOP);
-        startService(intent);
+        Intent i = new Intent(this, LocalVpnService.class);
+        i.setAction(LocalVpnService.ACTION_STOP);
+        startService(i);
+        vpnRunning = false;
+        btnVpn.setVisibility(View.VISIBLE);
+        btnStopVpn.setVisibility(View.GONE);
         tvStatus.setText("VPN đã tắt");
+    }
+
+    private void showEditBaseUrlDialog() {
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        et.setText(Prefs.getBaseUrl(this));
+        new AlertDialog.Builder(this)
+                .setTitle("Server API base URL")
+                .setMessage("Emulator: http://10.0.2.2:8080\nMáy thật: http://192.168.x.x:8080")
+                .setView(et)
+                .setPositiveButton("Lưu", (d, w) -> {
+                    Prefs.setBaseUrl(this, et.getText().toString());
+                    ApiClient.invalidate();
+                    Toast.makeText(this, "Đã cập nhật", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
     }
 }
