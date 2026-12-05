@@ -1,6 +1,8 @@
 package vn.quankhu.baove.app;
 
 import android.Manifest;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.VpnService;
@@ -25,6 +27,8 @@ import java.util.concurrent.Executors;
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
+import vn.quankhu.baove.app.admin.AdminManager;
+import vn.quankhu.baove.app.admin.DeviceAdminReceiverEx;
 import vn.quankhu.baove.app.api.ApiClient;
 import vn.quankhu.baove.app.api.dto.RegisterResponse;
 import vn.quankhu.baove.app.data.AppDatabase;
@@ -36,7 +40,7 @@ import vn.quankhu.baove.app.vpn.LocalVpnService;
 public class MainActivity extends AppCompatActivity {
 
     private TextView tvStatus, tvBlocklist, tvMachine, tvRegisterStatus;
-    private Button btnSync, btnRegister, btnCheck, btnVpn, btnStopVpn;
+    private Button btnSync, btnRegister, btnCheck, btnVpn, btnStopVpn, btnAdmin;
     private ProgressBar progress;
 
     private boolean vpnRunning = false;
@@ -96,6 +100,16 @@ public class MainActivity extends AppCompatActivity {
 
         refreshMachineInfo();
         refreshBlocklistInfo();
+
+        btnAdmin = findViewById(R.id.btnAdmin);
+        btnAdmin.setOnClickListener(v -> {
+            ComponentName cn = new ComponentName(this, DeviceAdminReceiverEx.class);
+            Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
+            i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, cn);
+            i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "Cho phép app phát hiện hành vi gỡ cài đặt trái phép.");
+            startActivity(i);
+        });
     }
 
     @Override
@@ -103,6 +117,13 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         refreshMachineInfo();
         refreshVpnState();
+        if (AdminManager.isActive(this)) {
+            btnAdmin.setText("Quản trị thiết bị: ĐÃ BẬT");
+            btnAdmin.setEnabled(false);
+        } else {
+            btnAdmin.setText("Cấp quyền quản trị");
+            btnAdmin.setEnabled(true);
+        }
     }
 
     private void refreshVpnState() {
@@ -133,21 +154,16 @@ public class MainActivity extends AppCompatActivity {
 
     private void refreshBlocklistInfo() {
         int version = Prefs.getBlocklistVersion(this);
-        // Hiển thị tạm version + "..." trong lúc query
         tvBlocklist.setText(getString(R.string.status_blocklist_format, version, 0));
 
         new Thread(() -> {
             int count = 0;
-            try {
-                count = AppDatabase.get(this).blocklistDao().count();
-            } catch (Exception e) {
-                android.util.Log.w("MainActivity", "count blocklist fail: " + e.getMessage());
-            }
-            final int finalCount = count;
+            try { count = AppDatabase.get(this).blocklistDao().count(); }
+            catch (Exception e) { android.util.Log.w("MainActivity", "count: " + e.getMessage()); }
+            final int c = count;
             runOnUiThread(() ->
-                    tvBlocklist.setText(getString(R.string.status_blocklist_format, version, finalCount))
-            );
-        }, "count-blocklist").start();
+                    tvBlocklist.setText(getString(R.string.status_blocklist_format, version, c)));
+        }, "count-bl").start();
     }
 
     private void syncBlocklist() {

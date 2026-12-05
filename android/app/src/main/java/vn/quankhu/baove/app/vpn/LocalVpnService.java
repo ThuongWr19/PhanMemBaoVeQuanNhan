@@ -9,6 +9,8 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.VpnService;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
 
@@ -25,10 +27,21 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
 import vn.quankhu.baove.app.MainActivity;
 import vn.quankhu.baove.app.R;
+import vn.quankhu.baove.app.admin.AdminManager;
+import vn.quankhu.baove.app.api.ApiClient;
+import vn.quankhu.baove.app.api.dto.HeartbeatRequest;
+import vn.quankhu.baove.app.api.dto.HeartbeatResponse;
 import vn.quankhu.baove.app.data.AppDatabase;
 import vn.quankhu.baove.app.data.BlockedDomainDao;
+import vn.quankhu.baove.app.data.EventQueue;
+import vn.quankhu.baove.app.rule.BlocklistFilter;
+import vn.quankhu.baove.app.rule.Rule2Min;
+import vn.quankhu.baove.app.util.DeviceInfo;
 import vn.quankhu.baove.app.util.Prefs;
 
 @SuppressLint("VpnServicePolicy")
@@ -40,10 +53,10 @@ public class LocalVpnService extends VpnService {
     private static final String CHANNEL_ID = "vpn_status_channel";
     private static final int NOTIFICATION_ID = 1001;
 
-    // Tunnel sẽ có IP 10.0.0.2; DNS hệ thống bị override sang 10.0.0.1
     private static final String TUN_IP  = "10.0.0.2";
     private static final String FAKE_DNS = "10.0.0.1";
     private static final String UPSTREAM_DNS = "8.8.8.8";
+    private static final long HEARTBEAT_MS = 5 * 60 * 1000L;
 
     private ParcelFileDescriptor tunFd;
     private Thread vpnThread;
@@ -55,61 +68,59 @@ public class LocalVpnService extends VpnService {
     private List<String> blocklistCache;
     private long lastBlocklistRefresh = 0L;
 
-    @Override
-    public void onCreate() {
-        super.onCreate();
-        createNotificationChannel();
-    }
+    private final Handler heartbeatHandler = new Handler(Looper.getMainLooper());
+    private final Runnable heartbeatRunnable = new Runnable() {
+        @Override public void run() {
+            if (!running) return;
+            sendHeartbeat();
+            heartbeatHandler.postDelayed(this, HEARTBEAT_MS);
+        }
+    };
+
+    @Override public void onCreate() { super.onCreate(); createNotificationChannel(); }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            Log.i(TAG, "Stop requested");
+            EventQueue.enqueue(this, "VPN_OFF", "RED", null, null,
+                    "{\"via\":\"user_stop\"}");
             stopVpn();
             return START_NOT_STICKY;
         }
-        Log.i(TAG, "Start requested");
         startVpn();
         return START_STICKY;
     }
 
-    @Override
-    public void onDestroy() {
-        Log.i(TAG, "onDestroy");
+    @Override public void onRevoke() {
+        Log.w(TAG, "VPN revoked by system");
+        EventQueue.enqueue(this, "VPN_OFF", "RED", null, null,
+                "{\"via\":\"onRevoke\"}");
         stopVpn();
-        super.onDestroy();
+        super.onRevoke();
     }
 
-    // ------------------------------------------------------------------
-    // Start / Stop
-    // ------------------------------------------------------------------
+    @Override public void onDestroy() { stopVpn(); super.onDestroy(); }
+
     private void startVpn() {
-        if (running) {
-            Log.i(TAG, "already running");
-            return;
-        }
+        if (running) return;
         try {
             Builder b = new Builder();
             b.setSession("BaoVeQN");
             b.addAddress(TUN_IP, 32);
             b.addDnsServer(FAKE_DNS);
             b.addRoute(FAKE_DNS, 32);
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                b.setMetered(false);
-            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) b.setMetered(false);
 
             tunFd = b.establish();
             if (tunFd == null) {
-                Log.e(TAG, "establish() returned null - VPN permission denied?");
+                Log.e(TAG, "establish() null");
                 Prefs.setVpnRunning(this, false);
                 stopSelf();
                 return;
             }
 
             running = true;
-            blockedCount.set(0);
-            totalQueries.set(0);
+            blockedCount.set(0); totalQueries.set(0);
             Prefs.setVpnRunning(this, true);
 
             Notification n = buildNotification();
@@ -122,9 +133,11 @@ public class LocalVpnService extends VpnService {
 
             vpnThread = new Thread(this::vpnLoop, "vpn-loop");
             vpnThread.start();
-            Log.i(TAG, "VPN started, tunnel established");
+
+            heartbeatHandler.postDelayed(heartbeatRunnable, HEARTBEAT_MS);
+            Log.i(TAG, "VPN started");
         } catch (Exception e) {
-            Log.e(TAG, "startVpn failed", e);
+            Log.e(TAG, "startVpn fail", e);
             Prefs.setVpnRunning(this, false);
             stopSelf();
         }
@@ -133,35 +146,19 @@ public class LocalVpnService extends VpnService {
     private void stopVpn() {
         running = false;
         Prefs.setVpnRunning(this, false);
-        if (vpnThread != null) {
-            vpnThread.interrupt();
-            vpnThread = null;
-        }
-        try {
-            if (tunFd != null) {
-                tunFd.close();
-                tunFd = null;
-            }
-        } catch (Exception ignored) {}
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-        } catch (Exception ignored) {}
+        heartbeatHandler.removeCallbacks(heartbeatRunnable);
+        if (vpnThread != null) { vpnThread.interrupt(); vpnThread = null; }
+        try { if (tunFd != null) { tunFd.close(); tunFd = null; } } catch (Exception ignored) {}
+        try { stopForeground(STOP_FOREGROUND_REMOVE); } catch (Exception ignored) {}
         stopSelf();
     }
 
-    // ------------------------------------------------------------------
-    // Main loop: đọc packet từ tun, xử lý DNS, ghi response
-    // ------------------------------------------------------------------
     private void vpnLoop() {
-        FileInputStream in;
-        FileOutputStream out;
+        FileInputStream in; FileOutputStream out;
         try {
             in = new FileInputStream(tunFd.getFileDescriptor());
             out = new FileOutputStream(tunFd.getFileDescriptor());
-        } catch (Exception e) {
-            Log.e(TAG, "cannot open tun streams", e);
-            return;
-        }
+        } catch (Exception e) { Log.e(TAG, "open tun", e); return; }
 
         BlockedDomainDao dao = AppDatabase.get(this).blocklistDao();
         byte[] buf = new byte[32768];
@@ -173,12 +170,12 @@ public class LocalVpnService extends VpnService {
 
                 IpPacket.Ipv4 ip = IpPacket.parseIpv4(buf, len);
                 if (ip == null) continue;
-                if (ip.protocol != 17) continue;   // chỉ UDP
+                if (ip.protocol != 17) continue;
                 if (ip.payloadLength < 8) continue;
 
                 int srcPort = ((buf[ip.payloadOffset] & 0xFF) << 8) | (buf[ip.payloadOffset + 1] & 0xFF);
                 int dstPort = ((buf[ip.payloadOffset + 2] & 0xFF) << 8) | (buf[ip.payloadOffset + 3] & 0xFF);
-                if (dstPort != 53) continue;       // chỉ DNS
+                if (dstPort != 53) continue;
 
                 int dnsOffset = ip.payloadOffset + 8;
                 int dnsLen = ip.payloadLength - 8;
@@ -194,20 +191,38 @@ public class LocalVpnService extends VpnService {
                     try {
                         blocklistCache = dao.getAllDomains();
                         lastBlocklistRefresh = now;
-                        Log.i(TAG, "blocklist refreshed: " +
-                                (blocklistCache == null ? 0 : blocklistCache.size()) + " domains");
                     } catch (Exception e) {
-                        Log.w(TAG, "cannot load blocklist", e);
                         blocklistCache = Collections.emptyList();
                     }
                 }
 
-                boolean blocked = isBlocked(q.domain);
+                boolean blocked = BlocklistFilter.isBlocked(q.domain, blocklistCache);
 
                 byte[] response;
                 if (blocked) {
                     blockedCount.incrementAndGet();
-                    Log.i(TAG, "BLOCKED " + q.domain + " (total=" + blockedCount.get() + ")");
+                    Log.i(TAG, "BLOCKED " + q.domain);
+
+                    // Rule 2 phút
+                    Rule2Min.Result r = Rule2Min.get().onBlockedQuery(currentWindowKey());
+                    switch (r) {
+                        case BLOCKED_VISIT:
+                            EventQueue.enqueue(this, "BLOCKED_VISIT", "RECORD",
+                                    q.domain, null, "{}");
+                            break;
+                        case DELIBERATE_ACCESS:
+                            EventQueue.enqueue(this, "DELIBERATE_ACCESS", "RED",
+                                    q.domain, null, "{}");
+                            updateNotification();
+                            break;
+                        case NAIVE_REPEAT_3:
+                            EventQueue.enqueue(this, "NAIVE_REPEAT_3", "YELLOW",
+                                    q.domain, null, "{}");
+                            break;
+                        case NONE:
+                        default: break;
+                    }
+
                     response = DnsPacket.nxdomain(q);
                 } else {
                     response = forwardDns(dnsData, dnsLen);
@@ -219,51 +234,74 @@ public class LocalVpnService extends VpnService {
                 out.write(replyIp);
             } catch (Exception e) {
                 if (!running) break;
-                Log.w(TAG, "loop error", e);
+                Log.w(TAG, "loop err", e);
             }
         }
-        Log.i(TAG, "loop ended. total=" + totalQueries.get() + " blocked=" + blockedCount.get());
+        Log.i(TAG, "loop end. total=" + totalQueries.get() + " blocked=" + blockedCount.get());
     }
 
-    private boolean isBlocked(String domain) {
-        if (domain == null || blocklistCache == null || blocklistCache.isEmpty()) return false;
-        for (String d : blocklistCache) {
-            if (d == null || d.isEmpty()) continue;
-            if (domain.equals(d)) return true;
-            if (domain.endsWith("." + d)) return true;
-        }
-        return false;
+    private String currentWindowKey() {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        int week = c.get(java.util.Calendar.WEEK_OF_YEAR);
+        int year = c.get(java.util.Calendar.YEAR);
+        return year + "-W" + week;
     }
 
     private byte[] forwardDns(byte[] query, int length) {
         DatagramSocket sock = null;
         try {
             sock = new DatagramSocket();
-            protect(sock);                 // không bị loop qua tun
+            protect(sock);
             sock.setSoTimeout(3000);
             InetAddress dns = InetAddress.getByName(UPSTREAM_DNS);
-            DatagramPacket out = new DatagramPacket(query, length, dns, 53);
-            sock.send(out);
+            sock.send(new DatagramPacket(query, length, dns, 53));
             byte[] rbuf = new byte[2048];
             DatagramPacket resp = new DatagramPacket(rbuf, rbuf.length);
             sock.receive(resp);
             return Arrays.copyOf(rbuf, resp.getLength());
-        } catch (Exception e) {
-            Log.w(TAG, "forwardDns failed", e);
-            return null;
-        } finally {
-            if (sock != null) sock.close();
-        }
+        } catch (Exception e) { return null; }
+        finally { if (sock != null) sock.close(); }
     }
 
-    // ------------------------------------------------------------------
-    // Notification
-    // ------------------------------------------------------------------
+    private void sendHeartbeat() {
+        String machineCode = Prefs.getMachineCode(this);
+        String qrSig = Prefs.getQrSignature(this);
+        if (machineCode == null || qrSig == null) return;
+
+        EventQueue.flush(this);
+
+        HeartbeatRequest req = new HeartbeatRequest(
+                machineCode, qrSig,
+                DeviceInfo.battery(this),
+                DeviceInfo.network(this),
+                "1.0.0",
+                Prefs.getBlocklistVersion(this),
+                "ON",
+                AdminManager.isActive(this) ? "ON" : "OFF"
+        );
+        try {
+            ApiClient.get(this).postHeartbeat(req).enqueue(new Callback<HeartbeatResponse>() {
+                @Override public void onResponse(Call<HeartbeatResponse> call, Response<HeartbeatResponse> res) {
+                    Log.d(TAG, "heartbeat " + res.code());
+                }
+                @Override public void onFailure(Call<HeartbeatResponse> call, Throwable t) {
+                    Log.w(TAG, "heartbeat fail " + t.getMessage());
+                }
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private void updateNotification() {
+        try {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) nm.notify(NOTIFICATION_ID, buildNotification());
+        } catch (Exception ignored) {}
+    }
+
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID, "Trạng thái bảo vệ VPN",
-                    NotificationManager.IMPORTANCE_LOW);
+                    CHANNEL_ID, "Trạng thái bảo vệ VPN", NotificationManager.IMPORTANCE_LOW);
             ch.setDescription("Hiển thị khi VPN đang bảo vệ điện thoại");
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(ch);
@@ -275,11 +313,9 @@ public class LocalVpnService extends VpnService {
         PendingIntent pi = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-        String text = "VPN đang chạy — đã chặn " + blockedCount.get() + " truy vấn";
-
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle("Bảo vệ quân nhân")
-                .setContentText(text)
+                .setContentText("Đã chặn " + blockedCount.get() + " truy vấn")
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentIntent(pi)
                 .setOngoing(true)

@@ -56,9 +56,17 @@ android/
             quankhu/
               baove/
                 app/
+                  admin/
+                    AdminManager.java
+                    DeviceAdminReceiverEx.java
                   api/
                     dto/
                       BlocklistResponse.java
+                      EventBatchRequest.java
+                      EventBatchResponse.java
+                      EventItemDto.java
+                      HeartbeatRequest.java
+                      HeartbeatResponse.java
                       RegisterRequest.java
                       RegisterResponse.java
                       UnitDto.java
@@ -69,14 +77,23 @@ android/
                     BlockedDomain.java
                     BlockedDomainDao.java
                     BlocklistSyncManager.java
+                    EventDao.java
+                    EventEntity.java
+                    EventQueue.java
+                  rule/
+                    BlocklistFilter.java
+                    Rule2Min.java
                   ui/
                     RegisterActivity.java
                   util/
+                    DeviceInfo.java
                     Prefs.java
                   vpn/
                     DnsPacket.java
                     IpPacket.java
                     LocalVpnService.java
+                  worker/
+                    HeartbeatWorker.java
                   MainActivity.java
         keepRules/
           rules.keep
@@ -115,6 +132,7 @@ android/
           xml/
             backup_rules.xml
             data_extraction_rules.xml
+            device_admin.xml
             network_security_config.xml
         AndroidManifest.xml
       test/
@@ -148,6 +166,22 @@ backend/
         vn/
           quankhu/
             baove/
+              alert/
+                dto/
+                  AlertAckRequest.java
+                  AlertConfiscateRequest.java
+                  AlertListItem.java
+                Alert.java
+                AlertAck.java
+                AlertAckRepository.java
+                AlertNotification.java
+                AlertRepository.java
+                AlertService.java
+                AlertStatus.java
+                AlertWebSocketHandler.java
+                NotificationType.java
+                OfficerAlertController.java
+                WebSocketConfig.java
               auth/
                 dto/
                   LoginRequest.java
@@ -181,6 +215,20 @@ backend/
                 Device.java
                 DeviceRepository.java
                 PlatformType.java
+              event/
+                dto/
+                  EventBatchRequest.java
+                  EventBatchResponse.java
+                  EventItem.java
+                  HeartbeatRequest.java
+                  HeartbeatResponse.java
+                Event.java
+                EventRepository.java
+                EventService.java
+                EventSource.java
+                EventType.java
+                PublicEventController.java
+                SeverityLevel.java
               officer/
                 Officer.java
                 OfficerRepository.java
@@ -219,6 +267,7 @@ backend/
             V1__init.sql
             V2__seed_soldiers.sql
             V3__blocklist_v2.sql
+            V4__ensure_soldiers.sql
         application.yml
   Dockerfile
   mvnw
@@ -228,7 +277,13 @@ deploy/
   .env.example
   docker-compose.yml
 scripts/
+  cb1_demo_s.ps1
+  cb1_demo.ps1
+  check_db.ps1
   health-check.ps1
+  reg_test.ps1
+  seed_device.ps1
+  test_event.ps1
   test-cb1-blocklist.ps1
   test-cb1-get-proposals.ps1
   test-cb1-propose.ps1
@@ -281,6 +336,1780 @@ README.md
 
 <files>
 This section contains the contents of the repository's files.
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/admin/AdminManager.java">
+package vn.quankhu.baove.app.admin;
+
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.content.Context;
+
+public final class AdminManager {
+    private AdminManager() {}
+
+    public static ComponentName component(Context ctx) {
+        return new ComponentName(ctx, DeviceAdminReceiverEx.class);
+    }
+
+    public static boolean isActive(Context ctx) {
+        DevicePolicyManager dpm =
+                (DevicePolicyManager) ctx.getSystemService(Context.DEVICE_POLICY_SERVICE);
+        return dpm != null && dpm.isAdminActive(component(ctx));
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/admin/DeviceAdminReceiverEx.java">
+package vn.quankhu.baove.app.admin;
+
+import android.app.admin.DeviceAdminReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.util.Log;
+
+import vn.quankhu.baove.app.data.EventQueue;
+
+public class DeviceAdminReceiverEx extends DeviceAdminReceiver {
+    private static final String TAG = "AdminReceiver";
+
+    @Override
+    public CharSequence onDisableRequested(Context context, Intent intent) {
+        EventQueue.enqueue(context, "ADMIN_OFF", "RED",
+                null, null, "{\"via\":\"onDisableRequested\"}");
+        return "Hành vi này sẽ được báo cán bộ.";
+    }
+
+    @Override
+    public void onDisabled(Context context, Intent intent) {
+        Log.w(TAG, "Device admin disabled");
+        EventQueue.enqueue(context, "ADMIN_OFF", "RED",
+                null, null, "{\"via\":\"onDisabled\"}");
+        super.onDisabled(context, intent);
+    }
+
+    @Override
+    public void onEnabled(Context context, Intent intent) {
+        Log.i(TAG, "Device admin enabled");
+        super.onEnabled(context, intent);
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/api/dto/EventBatchRequest.java">
+package vn.quankhu.baove.app.api.dto;
+
+import java.util.List;
+
+public class EventBatchRequest {
+    public String machineCode;
+    public String qrSignature;
+    public List<EventItemDto> events;
+
+    public EventBatchRequest() {}
+
+    public EventBatchRequest(String machineCode, String qrSignature, List<EventItemDto> events) {
+        this.machineCode = machineCode;
+        this.qrSignature = qrSignature;
+        this.events = events;
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/api/dto/EventBatchResponse.java">
+package vn.quankhu.baove.app.api.dto;
+
+public class EventBatchResponse {
+    public int received;
+    public int accepted;
+    public int duplicated;
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/api/dto/EventItemDto.java">
+package vn.quankhu.baove.app.api.dto;
+
+public class EventItemDto {
+    public String eventCode;
+    public String eventType;
+    public String severity;
+    public String domain;
+    public String category;
+    public String occurredAt;   // ISO 8601
+    public String detail;       // JSON string
+
+    public EventItemDto() {}
+
+    public EventItemDto(String eventCode, String eventType, String severity,
+                        String domain, String category, String occurredAt, String detail) {
+        this.eventCode = eventCode;
+        this.eventType = eventType;
+        this.severity = severity;
+        this.domain = domain;
+        this.category = category;
+        this.occurredAt = occurredAt;
+        this.detail = detail;
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/api/dto/HeartbeatRequest.java">
+package vn.quankhu.baove.app.api.dto;
+
+public class HeartbeatRequest {
+    public String machineCode;
+    public String qrSignature;
+    public Integer battery;
+    public String networkType;
+    public String appVersion;
+    public Integer blocklistVersion;
+    public String vpnStatus;
+    public String adminStatus;
+
+    public HeartbeatRequest() {}
+
+    public HeartbeatRequest(String machineCode, String qrSignature, Integer battery,
+                            String networkType, String appVersion, Integer blocklistVersion,
+                            String vpnStatus, String adminStatus) {
+        this.machineCode = machineCode;
+        this.qrSignature = qrSignature;
+        this.battery = battery;
+        this.networkType = networkType;
+        this.appVersion = appVersion;
+        this.blocklistVersion = blocklistVersion;
+        this.vpnStatus = vpnStatus;
+        this.adminStatus = adminStatus;
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/api/dto/HeartbeatResponse.java">
+package vn.quankhu.baove.app.api.dto;
+
+import java.util.List;
+
+public class HeartbeatResponse {
+    public boolean ok;
+    public List<Command> commands;
+
+    public static class Command {
+        public String type;
+        public String payload;
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/data/EventDao.java">
+package vn.quankhu.baove.app.data;
+
+import androidx.room.Dao;
+import androidx.room.Insert;
+import androidx.room.OnConflictStrategy;
+import androidx.room.Query;
+
+import java.util.List;
+
+@Dao
+public interface EventDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    long insert(EventEntity e);
+
+    @Query("SELECT * FROM pending_events ORDER BY createdAtMs ASC LIMIT :limit")
+    List<EventEntity> oldest(int limit);
+
+    @Query("DELETE FROM pending_events WHERE eventCode IN (:codes)")
+    void deleteByCodes(List<String> codes);
+
+    @Query("UPDATE pending_events SET attempts = attempts + 1 WHERE eventCode IN (:codes)")
+    void incrementAttempts(List<String> codes);
+
+    @Query("DELETE FROM pending_events WHERE createdAtMs < :cutoffMs")
+    void deleteOlderThan(long cutoffMs);
+
+    @Query("SELECT COUNT(*) FROM pending_events")
+    int count();
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/data/EventEntity.java">
+package vn.quankhu.baove.app.data;
+
+import androidx.annotation.NonNull;
+import androidx.room.Entity;
+import androidx.room.PrimaryKey;
+
+@Entity(tableName = "pending_events")
+public class EventEntity {
+    @PrimaryKey
+    @NonNull
+    public String eventCode;
+    public String eventType;
+    public String severity;
+    public String domain;
+    public String category;
+    public String occurredAt;
+    public String detail;
+    public long createdAtMs;
+    public int attempts;
+
+    public EventEntity(@NonNull String eventCode, String eventType, String severity,
+                       String domain, String category, String occurredAt, String detail,
+                       long createdAtMs) {
+        this.eventCode = eventCode;
+        this.eventType = eventType;
+        this.severity = severity;
+        this.domain = domain;
+        this.category = category;
+        this.occurredAt = occurredAt;
+        this.detail = detail;
+        this.createdAtMs = createdAtMs;
+        this.attempts = 0;
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/data/EventQueue.java">
+package vn.quankhu.baove.app.data;
+
+import android.content.Context;
+import android.util.Log;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import vn.quankhu.baove.app.api.ApiClient;
+import vn.quankhu.baove.app.api.dto.EventBatchRequest;
+import vn.quankhu.baove.app.api.dto.EventBatchResponse;
+import vn.quankhu.baove.app.api.dto.EventItemDto;
+import vn.quankhu.baove.app.util.Prefs;
+
+public final class EventQueue {
+    private static final String TAG = "EventQueue";
+    private static final int BATCH = 20;
+    private static final long TTL_MS = 7L * 24 * 3600 * 1000;
+    private static final AtomicBoolean uploading = new AtomicBoolean(false);
+
+    private EventQueue() {}
+
+    /** Enqueue 1 event. eventType và severity là tên enum backend. */
+    public static String enqueue(Context ctx, String eventType, String severity,
+                                 String domain, String category, String detail) {
+        try {
+            String code = UUID.randomUUID().toString();
+            EventEntity e = new EventEntity(
+                    code, eventType, severity,
+                    domain, category,
+                    Instant.now().toString(), detail,
+                    System.currentTimeMillis());
+            Executors.newSingleThreadExecutor().execute(() -> {
+                try {
+                    AppDatabase.get(ctx).eventDao().insert(e);
+                    Log.i(TAG, "enqueued " + eventType + " code=" + code);
+                    flush(ctx);
+                } catch (Exception ex) {
+                    Log.e(TAG, "enqueue fail", ex);
+                }
+            });
+            return code;
+        } catch (Exception ex) {
+            Log.e(TAG, "enqueue sync fail", ex);
+            return null;
+        }
+    }
+
+    /** Thử gửi tối đa 1 batch lên server. */
+    public static void flush(Context ctx) {
+        if (!uploading.compareAndSet(false, true)) return;
+        String machineCode = Prefs.getMachineCode(ctx);
+        String qrSig = Prefs.getQrSignature(ctx);
+        if (machineCode == null || qrSig == null) {
+            uploading.set(false);
+            return;
+        }
+
+        Executors.newSingleThreadExecutor().execute(() -> {
+            try {
+                EventDao dao = AppDatabase.get(ctx).eventDao();
+                dao.deleteOlderThan(System.currentTimeMillis() - TTL_MS);
+
+                List<EventEntity> pending = dao.oldest(BATCH);
+                if (pending.isEmpty()) {
+                    uploading.set(false);
+                    return;
+                }
+
+                List<EventItemDto> items = new ArrayList<>();
+                List<String> codes = new ArrayList<>();
+                for (EventEntity p : pending) {
+                    items.add(new EventItemDto(p.eventCode, p.eventType, p.severity,
+                            p.domain, p.category, p.occurredAt, p.detail));
+                    codes.add(p.eventCode);
+                }
+
+                EventBatchRequest req = new EventBatchRequest(machineCode, qrSig, items);
+                ApiClient.get(ctx).postEvents(req).enqueue(new Callback<EventBatchResponse>() {
+                    @Override
+                    public void onResponse(Call<EventBatchResponse> call, Response<EventBatchResponse> res) {
+                        try {
+                            if (res.isSuccessful()) {
+                                dao.deleteByCodes(codes);
+                                Log.i(TAG, "flushed " + codes.size() + " events OK");
+                            } else {
+                                dao.incrementAttempts(codes);
+                                Log.w(TAG, "flush HTTP " + res.code());
+                            }
+                        } finally {
+                            uploading.set(false);
+                        }
+                    }
+
+                    @Override
+                    public void onFailure(Call<EventBatchResponse> call, Throwable t) {
+                        try {
+                            dao.incrementAttempts(codes);
+                            Log.w(TAG, "flush fail: " + t.getMessage());
+                        } finally {
+                            uploading.set(false);
+                        }
+                    }
+                });
+            } catch (Exception ex) {
+                Log.e(TAG, "flush crash", ex);
+                uploading.set(false);
+            }
+        });
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/rule/BlocklistFilter.java">
+package vn.quankhu.baove.app.rule;
+
+import java.util.List;
+
+public final class BlocklistFilter {
+    private BlocklistFilter() {}
+
+    public static boolean isBlocked(String domain, List<String> blocklist) {
+        if (domain == null || blocklist == null || blocklist.isEmpty()) return false;
+        String d = domain.toLowerCase();
+        for (String b : blocklist) {
+            if (b == null || b.isEmpty()) continue;
+            if (d.equals(b)) return true;
+            if (d.endsWith("." + b)) return true;
+        }
+        return false;
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/rule/Rule2Min.java">
+package vn.quankhu.baove.app.rule;
+
+/** Xét quy tắc 2 phút theo §5.1. Singleton trong process. */
+public final class Rule2Min {
+
+    public enum Result {
+        NONE,               // trong 15s gộp, không tính
+        BLOCKED_VISIT,      // lần đầu → RECORD
+        DELIBERATE_ACCESS,  // vào lại trong 2 phút → RED
+        NAIVE_REPEAT_3      // vào nhầm 3 lần trong khung → YELLOW
+    }
+
+    private static final long GAP_MS = 15_000L;
+    private static final long SESSION_MS = 120_000L;
+
+    private static Rule2Min instance;
+    public static synchronized Rule2Min get() {
+        if (instance == null) instance = new Rule2Min();
+        return instance;
+    }
+
+    private long lastAnyQueryMs = 0;
+    private long firstVisitInSessionMs = 0;
+    private boolean deliberateReported = false;
+    private int naiveCountInWindow = 0;
+    private String windowKey = null;
+
+    public synchronized Result onBlockedQuery(String windowKey) {
+        long now = System.currentTimeMillis();
+
+        // Sang khung mới → reset bộ đếm vào nhầm
+        if (windowKey != null && !windowKey.equals(this.windowKey)) {
+            this.windowKey = windowKey;
+            this.naiveCountInWindow = 0;
+        }
+
+        // Gộp 15s
+        if (now - lastAnyQueryMs <= GAP_MS) {
+            lastAnyQueryMs = now;
+            return Result.NONE;
+        }
+        lastAnyQueryMs = now;
+
+        // Visit mới
+        boolean newSession = firstVisitInSessionMs == 0
+                || now - firstVisitInSessionMs > SESSION_MS;
+
+        if (newSession) {
+            // Phiên cũ kết thúc → coi là "vào nhầm"
+            if (firstVisitInSessionMs != 0) {
+                naiveCountInWindow++;
+                if (naiveCountInWindow >= 3) {
+                    firstVisitInSessionMs = now;
+                    deliberateReported = false;
+                    return Result.NAIVE_REPEAT_3;
+                }
+            }
+            firstVisitInSessionMs = now;
+            deliberateReported = false;
+            return Result.BLOCKED_VISIT;
+        }
+
+        // Trong phiên 2 phút → đỏ (chỉ phát 1 lần)
+        if (!deliberateReported) {
+            deliberateReported = true;
+            return Result.DELIBERATE_ACCESS;
+        }
+        return Result.NONE;
+    }
+
+    /** Reset khi VPN tắt hoặc app restart (dùng cho dev). */
+    public synchronized void reset() {
+        lastAnyQueryMs = 0;
+        firstVisitInSessionMs = 0;
+        deliberateReported = false;
+        naiveCountInWindow = 0;
+        windowKey = null;
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/util/DeviceInfo.java">
+package vn.quankhu.baove.app.util;
+
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+import android.os.BatteryManager;
+
+public final class DeviceInfo {
+    private DeviceInfo() {}
+
+    public static int battery(Context ctx) {
+        try {
+            BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
+            if (bm == null) return -1;
+            return bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        } catch (Exception e) { return -1; }
+    }
+
+    public static String network(Context ctx) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return "UNKNOWN";
+            NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            if (caps == null) return "NONE";
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "WIFI";
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "CELL";
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return "ETHERNET";
+            return "OTHER";
+        } catch (Exception e) { return "UNKNOWN"; }
+    }
+}
+</file>
+
+<file path="android/app/src/main/java/vn/quankhu/baove/app/worker/HeartbeatWorker.java">
+package vn.quankhu.baove.app.worker;
+
+import android.content.Context;
+import android.util.Log;
+
+import androidx.annotation.NonNull;
+import androidx.work.Worker;
+import androidx.work.WorkerParameters;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import vn.quankhu.baove.app.admin.AdminManager;
+import vn.quankhu.baove.app.api.ApiClient;
+import vn.quankhu.baove.app.api.dto.HeartbeatRequest;
+import vn.quankhu.baove.app.api.dto.HeartbeatResponse;
+import vn.quankhu.baove.app.data.EventQueue;
+import vn.quankhu.baove.app.util.DeviceInfo;
+import vn.quankhu.baove.app.util.Prefs;
+
+public class HeartbeatWorker extends Worker {
+    private static final String TAG = "HeartbeatWorker";
+
+    public HeartbeatWorker(@NonNull Context ctx, @NonNull WorkerParameters p) {
+        super(ctx, p);
+    }
+
+    @NonNull
+    @Override
+    public Result doWork() {
+        Context ctx = getApplicationContext();
+        String machineCode = Prefs.getMachineCode(ctx);
+        String qrSig = Prefs.getQrSignature(ctx);
+        if (machineCode == null || qrSig == null) {
+            return Result.success();
+        }
+
+        // Thử đẩy events tồn trước
+        EventQueue.flush(ctx);
+
+        HeartbeatRequest req = new HeartbeatRequest(
+                machineCode, qrSig,
+                DeviceInfo.battery(ctx),
+                DeviceInfo.network(ctx),
+                "1.0.0",
+                Prefs.getBlocklistVersion(ctx),
+                Prefs.isVpnRunning(ctx) ? "ON" : "OFF",
+                AdminManager.isActive(ctx) ? "ON" : "OFF"
+        );
+
+        try {
+            ApiClient.get(ctx).postHeartbeat(req).enqueue(new Callback<HeartbeatResponse>() {
+                @Override
+                public void onResponse(Call<HeartbeatResponse> call, Response<HeartbeatResponse> res) {
+                    if (!res.isSuccessful()) {
+                        Log.w(TAG, "heartbeat HTTP " + res.code());
+                    }
+                }
+
+                @Override
+                public void onFailure(Call<HeartbeatResponse> call, Throwable t) {
+                    Log.w(TAG, "heartbeat fail " + t.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            Log.e(TAG, "heartbeat crash", e);
+        }
+        return Result.success();
+    }
+}
+</file>
+
+<file path="android/app/src/main/res/xml/device_admin.xml">
+<?xml version="1.0" encoding="utf-8"?>
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies />
+</device-admin>
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/dto/AlertAckRequest.java">
+package vn.quankhu.baove.alert.dto;
+
+public record AlertAckRequest(String note) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/dto/AlertConfiscateRequest.java">
+package vn.quankhu.baove.alert.dto;
+
+public record AlertConfiscateRequest(
+        String confiscatedAt,
+        String handlingForm,
+        String note
+) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/dto/AlertListItem.java">
+package vn.quankhu.baove.alert.dto;
+
+import java.time.Instant;
+
+public record AlertListItem(
+        Long id,
+        String eventType,
+        String severity,
+        String domain,
+        String soldierName,
+        String serviceNumber,
+        String unitName,
+        String deviceModel,
+        Instant occurredAt,
+        String status
+) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/Alert.java">
+package vn.quankhu.baove.alert;
+
+import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import vn.quankhu.baove.event.SeverityLevel;
+
+import java.time.Instant;
+
+@Entity
+@Table(name = "alerts")
+public class Alert {
+
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "event_id", nullable = false)
+    private Long eventId;
+
+    @Column(name = "soldier_id", nullable = false)
+    private Long soldierId;
+
+    @Column(name = "device_id")
+    private Long deviceId;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "severity_level")
+    private SeverityLevel severity;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "alert_status")
+    private AlertStatus status = AlertStatus.NEW;
+
+    @Column(name = "assigned_unit_id")
+    private Long assignedUnitId;
+
+    @Column(name = "assigned_to")
+    private Long assignedTo;
+
+    @Column(name = "escalated_to")
+    private Long escalatedTo;
+
+    @Column(name = "escalated_at")
+    private Instant escalatedAt;
+
+    @Column(name = "acked_at")
+    private Instant ackedAt;
+
+    @Column(name = "resolved_at")
+    private Instant resolvedAt;
+
+    @Column(name = "created_at", insertable = false, updatable = false)
+    private Instant createdAt;
+
+    // getters / setters
+    public Long getId() { return id; }
+    public Long getEventId() { return eventId; }
+    public void setEventId(Long eventId) { this.eventId = eventId; }
+    public Long getSoldierId() { return soldierId; }
+    public void setSoldierId(Long soldierId) { this.soldierId = soldierId; }
+    public Long getDeviceId() { return deviceId; }
+    public void setDeviceId(Long deviceId) { this.deviceId = deviceId; }
+    public SeverityLevel getSeverity() { return severity; }
+    public void setSeverity(SeverityLevel severity) { this.severity = severity; }
+    public AlertStatus getStatus() { return status; }
+    public void setStatus(AlertStatus status) { this.status = status; }
+    public Long getAssignedUnitId() { return assignedUnitId; }
+    public void setAssignedUnitId(Long assignedUnitId) { this.assignedUnitId = assignedUnitId; }
+    public Long getAssignedTo() { return assignedTo; }
+    public void setAssignedTo(Long assignedTo) { this.assignedTo = assignedTo; }
+    public Long getEscalatedTo() { return escalatedTo; }
+    public void setEscalatedTo(Long escalatedTo) { this.escalatedTo = escalatedTo; }
+    public Instant getEscalatedAt() { return escalatedAt; }
+    public void setEscalatedAt(Instant escalatedAt) { this.escalatedAt = escalatedAt; }
+    public Instant getAckedAt() { return ackedAt; }
+    public void setAckedAt(Instant ackedAt) { this.ackedAt = ackedAt; }
+    public Instant getResolvedAt() { return resolvedAt; }
+    public void setResolvedAt(Instant resolvedAt) { this.resolvedAt = resolvedAt; }
+    public Instant getCreatedAt() { return createdAt; }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/AlertAck.java">
+package vn.quankhu.baove.alert;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(name = "alert_acks")
+public class AlertAck {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "alert_id", nullable = false)
+    private Long alertId;
+
+    @Column(name = "officer_id", nullable = false)
+    private Long officerId;
+
+    @Column(name = "acked_at", insertable = false, updatable = false)
+    private Instant ackedAt;
+
+    @Column(name = "confiscated_at")
+    private Instant confiscatedAt;
+
+    @Column(name = "handling_form", length = 255)
+    private String handlingForm;
+
+    @Column(name = "handling_note", columnDefinition = "text")
+    private String handlingNote;
+
+    @Column(name = "is_false_positive", nullable = false)
+    private boolean falsePositive = false;
+
+    public Long getId() { return id; }
+    public Long getAlertId() { return alertId; }
+    public void setAlertId(Long alertId) { this.alertId = alertId; }
+    public Long getOfficerId() { return officerId; }
+    public void setOfficerId(Long officerId) { this.officerId = officerId; }
+    public Instant getAckedAt() { return ackedAt; }
+    public Instant getConfiscatedAt() { return confiscatedAt; }
+    public void setConfiscatedAt(Instant confiscatedAt) { this.confiscatedAt = confiscatedAt; }
+    public String getHandlingForm() { return handlingForm; }
+    public void setHandlingForm(String handlingForm) { this.handlingForm = handlingForm; }
+    public String getHandlingNote() { return handlingNote; }
+    public void setHandlingNote(String handlingNote) { this.handlingNote = handlingNote; }
+    public boolean isFalsePositive() { return falsePositive; }
+    public void setFalsePositive(boolean falsePositive) { this.falsePositive = falsePositive; }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/AlertAckRepository.java">
+package vn.quankhu.baove.alert;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+
+public interface AlertAckRepository extends JpaRepository<AlertAck, Long> {
+    Optional<AlertAck> findByAlertId(Long alertId);
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/AlertNotification.java">
+package vn.quankhu.baove.alert;
+
+import jakarta.persistence.*;
+import org.hibernate.annotations.ColumnTransformer;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import java.time.Instant;
+
+@Entity
+@Table(name = "alert_notifications")
+public class AlertNotification {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "alert_id", nullable = false)
+    private Long alertId;
+
+    @Column(name = "officer_id", nullable = false)
+    private Long officerId;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "notification_type")
+    private NotificationType type;
+
+    private String title;
+
+    @Column(columnDefinition = "text")
+    private String body;
+
+    @Column(name = "payload_json", columnDefinition = "jsonb")
+    @ColumnTransformer(write = "?::jsonb")
+    private String payloadJson;
+
+    @Column(name = "sent_at", insertable = false, updatable = false)
+    private Instant sentAt;
+
+    @Column(name = "delivered_at")
+    private Instant deliveredAt;
+
+    @Column(name = "read_at")
+    private Instant readAt;
+
+    @Column(name = "remind_at")
+    private Instant remindAt;
+
+    @Column(name = "remind_count", nullable = false)
+    private int remindCount = 0;
+
+    public Long getId() { return id; }
+    public Long getAlertId() { return alertId; }
+    public void setAlertId(Long alertId) { this.alertId = alertId; }
+    public Long getOfficerId() { return officerId; }
+    public void setOfficerId(Long officerId) { this.officerId = officerId; }
+    public NotificationType getType() { return type; }
+    public void setType(NotificationType type) { this.type = type; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+    public String getBody() { return body; }
+    public void setBody(String body) { this.body = body; }
+    public String getPayloadJson() { return payloadJson; }
+    public void setPayloadJson(String payloadJson) { this.payloadJson = payloadJson; }
+    public Instant getSentAt() { return sentAt; }
+    public Instant getDeliveredAt() { return deliveredAt; }
+    public void setDeliveredAt(Instant deliveredAt) { this.deliveredAt = deliveredAt; }
+    public Instant getReadAt() { return readAt; }
+    public void setReadAt(Instant readAt) { this.readAt = readAt; }
+    public Instant getRemindAt() { return remindAt; }
+    public void setRemindAt(Instant remindAt) { this.remindAt = remindAt; }
+    public int getRemindCount() { return remindCount; }
+    public void setRemindCount(int remindCount) { this.remindCount = remindCount; }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/AlertRepository.java">
+package vn.quankhu.baove.alert;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List;
+
+public interface AlertRepository extends JpaRepository<Alert, Long> {
+    List<Alert> findByAssignedToAndStatusOrderByCreatedAtDesc(Long assignedTo, AlertStatus status);
+    List<Alert> findByAssignedToOrderByCreatedAtDesc(Long assignedTo);
+    List<Alert> findByStatusOrderByCreatedAtDesc(AlertStatus status);
+    List<Alert> findTop100ByOrderByCreatedAtDesc();
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/AlertService.java">
+package vn.quankhu.baove.alert;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import vn.quankhu.baove.alert.dto.AlertListItem;
+import vn.quankhu.baove.alert.dto.AlertAckRequest;
+import vn.quankhu.baove.alert.dto.AlertConfiscateRequest;
+import vn.quankhu.baove.device.Device;
+import vn.quankhu.baove.device.DeviceRepository;
+import vn.quankhu.baove.event.Event;
+import vn.quankhu.baove.event.EventRepository;
+import vn.quankhu.baove.event.SeverityLevel;
+import vn.quankhu.baove.officer.Officer;
+import vn.quankhu.baove.officer.OfficerRepository;
+import vn.quankhu.baove.officer.UserRole;
+import vn.quankhu.baove.soldier.Soldier;
+import vn.quankhu.baove.soldier.SoldierRepository;
+import vn.quankhu.baove.unit.Unit;
+import vn.quankhu.baove.unit.UnitRepository;
+
+import java.time.Instant;
+import java.util.*;
+
+@Service
+public class AlertService {
+
+    private static final Logger log = LoggerFactory.getLogger(AlertService.class);
+
+    private final AlertRepository alertRepo;
+    private final AlertAckRepository ackRepo;
+    private final EventRepository eventRepo;
+    private final SoldierRepository soldierRepo;
+    private final UnitRepository unitRepo;
+    private final DeviceRepository deviceRepo;
+    private final OfficerRepository officerRepo;
+    private final AlertWebSocketHandler wsHandler;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    public AlertService(AlertRepository alertRepo,
+                        AlertAckRepository ackRepo,
+                        EventRepository eventRepo,
+                        SoldierRepository soldierRepo,
+                        UnitRepository unitRepo,
+                        DeviceRepository deviceRepo,
+                        OfficerRepository officerRepo,
+                        AlertWebSocketHandler wsHandler) {
+        this.alertRepo = alertRepo;
+        this.ackRepo = ackRepo;
+        this.eventRepo = eventRepo;
+        this.soldierRepo = soldierRepo;
+        this.unitRepo = unitRepo;
+        this.deviceRepo = deviceRepo;
+        this.officerRepo = officerRepo;
+        this.wsHandler = wsHandler;
+    }
+
+    /** Tạo Alert từ Event và đẩy WebSocket tới CB1. */
+    @Transactional
+    public void createFromEvent(Event e) {
+        Soldier s = soldierRepo.findById(e.getSoldierId()).orElse(null);
+        if (s == null) return;
+
+        Alert a = new Alert();
+        a.setEventId(e.getId());
+        a.setSoldierId(e.getSoldierId());
+        a.setDeviceId(e.getDeviceId());
+        a.setSeverity(e.getSeverity());
+        a.setStatus(AlertStatus.NEW);
+        a.setAssignedUnitId(s.getUnitId());
+
+        Officer cb1 = officerRepo
+                .findFirstByRoleAndUnitId(UserRole.CB1, s.getUnitId())
+                .orElse(null);
+        if (cb1 != null) a.setAssignedTo(cb1.getId());
+        a = alertRepo.save(a);
+
+        if (cb1 != null) {
+            pushRealtime(a, e, s, cb1);
+        } else {
+            log.warn("[ALERT] khong tim thay CB1 cho unit={} alert={}", s.getUnitId(), a.getId());
+        }
+    }
+
+    private void pushRealtime(Alert a, Event e, Soldier s, Officer cb1) {
+        try {
+            Unit u = unitRepo.findById(s.getUnitId()).orElse(null);
+            Device d = a.getDeviceId() != null ? deviceRepo.findById(a.getDeviceId()).orElse(null) : null;
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("type", "NEW_ALERT");
+            payload.put("alertId", a.getId());
+            payload.put("eventType", e.getEventType().name());
+            payload.put("severity", a.getSeverity().name());
+            payload.put("domain", e.getDomain());
+            payload.put("soldierName", s.getFullName());
+            payload.put("serviceNumber", s.getServiceNumber());
+            payload.put("unitName", u != null ? u.getName() : "");
+            payload.put("deviceModel", d != null ? d.getBrand() + " " + d.getModel() : "");
+            payload.put("occurredAt", e.getOccurredAt().toString());
+
+            wsHandler.sendToOfficer(cb1.getId(), mapper.writeValueAsString(payload));
+            log.info("[WS PUSH] alert={} -> officer={} ({})", a.getId(), cb1.getId(), cb1.getUsername());
+        } catch (Exception ex) {
+            log.warn("[WS PUSH] fail alert={}: {}", a.getId(), ex.getMessage());
+        }
+    }
+
+    public List<AlertListItem> listForOfficer(Long officerId, String statusFilter) {
+        Officer o = officerRepo.findById(officerId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Officer khong ton tai"));
+
+        List<Alert> alerts;
+        if (o.getRole() == UserRole.QT) {
+            alerts = statusFilter == null
+                    ? alertRepo.findTop100ByOrderByCreatedAtDesc()
+                    : alertRepo.findByStatusOrderByCreatedAtDesc(AlertStatus.valueOf(statusFilter.toUpperCase()));
+        } else {
+            alerts = statusFilter == null
+                    ? alertRepo.findByAssignedToOrderByCreatedAtDesc(officerId)
+                    : alertRepo.findByAssignedToAndStatusOrderByCreatedAtDesc(officerId, AlertStatus.valueOf(statusFilter.toUpperCase()));
+        }
+        List<AlertListItem> result = new ArrayList<>();
+        for (Alert a : alerts) result.add(toItem(a));
+        return result;
+    }
+
+    private AlertListItem toItem(Alert a) {
+        Event e = eventRepo.findById(a.getEventId()).orElse(null);
+        Soldier s = soldierRepo.findById(a.getSoldierId()).orElse(null);
+        Unit u = s != null ? unitRepo.findById(s.getUnitId()).orElse(null) : null;
+        Device d = a.getDeviceId() != null ? deviceRepo.findById(a.getDeviceId()).orElse(null) : null;
+
+        return new AlertListItem(
+                a.getId(),
+                e != null ? e.getEventType().name() : "",
+                a.getSeverity().name(),
+                e != null ? e.getDomain() : null,
+                s != null ? s.getFullName() : "",
+                s != null ? s.getServiceNumber() : "",
+                u != null ? u.getName() : "",
+                d != null ? d.getBrand() + " " + d.getModel() : "",
+                e != null ? e.getOccurredAt() : a.getCreatedAt(),
+                a.getStatus().name()
+        );
+    }
+
+    @Transactional
+    public void ack(Long alertId, Long officerId, AlertAckRequest req) {
+        Alert a = alertRepo.findById(alertId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Alert khong ton tai"));
+        if (a.getStatus() != AlertStatus.NEW)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Alert da duoc xu ly");
+
+        a.setStatus(AlertStatus.ACKED);
+        a.setAckedAt(Instant.now());
+        alertRepo.save(a);
+
+        AlertAck ack = new AlertAck();
+        ack.setAlertId(alertId);
+        ack.setOfficerId(officerId);
+        ack.setHandlingNote(req.note());
+        ackRepo.save(ack);
+        log.info("[ALERT ACK] alert={} by={}", alertId, officerId);
+    }
+
+    @Transactional
+    public void confiscate(Long alertId, Long officerId, AlertConfiscateRequest req) {
+        Alert a = alertRepo.findById(alertId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Alert khong ton tai"));
+
+        a.setStatus(AlertStatus.CONFISCATED);
+        a.setResolvedAt(Instant.now());
+        alertRepo.save(a);
+
+        AlertAck ack = ackRepo.findByAlertId(alertId).orElseGet(() -> {
+            AlertAck x = new AlertAck();
+            x.setAlertId(alertId);
+            x.setOfficerId(officerId);
+            return x;
+        });
+        if (req.confiscatedAt() != null) {
+            try { ack.setConfiscatedAt(Instant.parse(req.confiscatedAt())); }
+            catch (Exception ignored) { ack.setConfiscatedAt(Instant.now()); }
+        } else ack.setConfiscatedAt(Instant.now());
+        ack.setHandlingForm(req.handlingForm());
+        ack.setHandlingNote(req.note());
+        ackRepo.save(ack);
+        log.info("[ALERT CONFISCATE] alert={} by={}", alertId, officerId);
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/AlertStatus.java">
+package vn.quankhu.baove.alert;
+
+public enum AlertStatus {
+    NEW, ACKED, ESCALATED, CONFISCATED, RESOLVED, DISMISSED
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/AlertWebSocketHandler.java">
+package vn.quankhu.baove.alert;
+
+import io.jsonwebtoken.Claims;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+import vn.quankhu.baove.auth.JwtService;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Component
+public class AlertWebSocketHandler extends TextWebSocketHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(AlertWebSocketHandler.class);
+
+    private final JwtService jwtService;
+    private final Map<Long, WebSocketSession> sessions = new ConcurrentHashMap<>();
+
+    public AlertWebSocketHandler(JwtService jwtService) {
+        this.jwtService = jwtService;
+    }
+
+    @Override
+    public void afterConnectionEstablished(WebSocketSession session) throws Exception {
+        String query = session.getUri() != null ? session.getUri().getQuery() : null;
+        String token = extractQueryParam(query, "token");
+        if (token == null) {
+            session.close(CloseStatus.NOT_ACCEPTABLE.withReason("Missing token"));
+            return;
+        }
+        try {
+            Claims claims = jwtService.parse(token);
+            Long officerId = Long.parseLong(claims.getSubject());
+            sessions.put(officerId, session);
+            log.info("[WS] officer {} connected (total={})", officerId, sessions.size());
+        } catch (Exception e) {
+            session.close(CloseStatus.NOT_ACCEPTABLE.withReason("Invalid token"));
+        }
+    }
+
+    @Override
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        sessions.entrySet().removeIf(e -> e.getValue().equals(session));
+        log.info("[WS] closed, remaining={}", sessions.size());
+    }
+
+    public void sendToOfficer(Long officerId, String json) {
+        WebSocketSession s = sessions.get(officerId);
+        if (s != null && s.isOpen()) {
+            try {
+                s.sendMessage(new TextMessage(json));
+            } catch (Exception ex) {
+                log.warn("[WS] send fail: {}", ex.getMessage());
+            }
+        }
+    }
+
+    private String extractQueryParam(String query, String key) {
+        if (query == null) return null;
+        for (String kv : query.split("&")) {
+            int i = kv.indexOf('=');
+            if (i > 0 && kv.substring(0, i).equals(key)) return kv.substring(i + 1);
+        }
+        return null;
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/NotificationType.java">
+package vn.quankhu.baove.alert;
+
+public enum NotificationType {
+    NEW_ALERT, REMINDER_5MIN, ESCALATED_TO_CB2, SUMMARY_WEEKEND
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/OfficerAlertController.java">
+package vn.quankhu.baove.alert;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+import vn.quankhu.baove.alert.dto.AlertAckRequest;
+import vn.quankhu.baove.alert.dto.AlertConfiscateRequest;
+import vn.quankhu.baove.alert.dto.AlertListItem;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/cb1/alerts")
+public class OfficerAlertController {
+
+    private final AlertService alertService;
+
+    public OfficerAlertController(AlertService alertService) {
+        this.alertService = alertService;
+    }
+
+    @GetMapping
+    public List<AlertListItem> list(Authentication auth,
+                                    @RequestParam(value = "status", required = false) String status) {
+        Long officerId = Long.parseLong(auth.getName());
+        return alertService.listForOfficer(officerId, status);
+    }
+
+    @PostMapping("/{id}/ack")
+    public void ack(@PathVariable("id") Long id,
+                    @RequestBody(required = false) AlertAckRequest req,
+                    Authentication auth) {
+        Long officerId = Long.parseLong(auth.getName());
+        alertService.ack(id, officerId, req != null ? req : new AlertAckRequest(null));
+    }
+
+    @PostMapping("/{id}/confiscate")
+    public void confiscate(@PathVariable("id") Long id,
+                           @RequestBody AlertConfiscateRequest req,
+                           Authentication auth) {
+        Long officerId = Long.parseLong(auth.getName());
+        alertService.confiscate(id, officerId, req);
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/alert/WebSocketConfig.java">
+package vn.quankhu.baove.alert;
+
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.socket.config.annotation.EnableWebSocket;
+import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
+import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
+
+@Configuration
+@EnableWebSocket
+public class WebSocketConfig implements WebSocketConfigurer {
+
+    private final AlertWebSocketHandler handler;
+
+    public WebSocketConfig(AlertWebSocketHandler handler) {
+        this.handler = handler;
+    }
+
+    @Override
+    public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
+        registry.addHandler(handler, "/ws/alerts").setAllowedOrigins("*");
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/dto/EventBatchRequest.java">
+package vn.quankhu.baove.event.dto;
+
+import java.util.List;
+
+public record EventBatchRequest(
+        String machineCode,
+        String qrSignature,
+        List<EventItem> events
+) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/dto/EventBatchResponse.java">
+package vn.quankhu.baove.event.dto;
+
+public record EventBatchResponse(int received, int accepted, int duplicated) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/dto/EventItem.java">
+package vn.quankhu.baove.event.dto;
+
+import java.time.Instant;
+
+public record EventItem(
+        String eventCode,
+        String eventType,
+        String severity,
+        String domain,
+        String category,
+        Instant occurredAt,
+        String detail
+) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/dto/HeartbeatRequest.java">
+package vn.quankhu.baove.event.dto;
+
+public record HeartbeatRequest(
+        String machineCode,
+        String qrSignature,
+        Integer battery,
+        String networkType,
+        String appVersion,
+        Integer blocklistVersion,
+        String vpnStatus,
+        String adminStatus
+) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/dto/HeartbeatResponse.java">
+package vn.quankhu.baove.event.dto;
+
+import java.util.List;
+
+public record HeartbeatResponse(boolean ok, List<Command> commands) {
+    public record Command(String type, String payload) {}
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/Event.java">
+package vn.quankhu.baove.event;
+
+import jakarta.persistence.*;
+import org.hibernate.annotations.ColumnTransformer;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import vn.quankhu.baove.blocklist.BlockCategory;
+
+import java.time.Instant;
+
+@Entity
+@Table(name = "events")
+public class Event {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "event_code", nullable = false, unique = true, length = 100)
+    private String eventCode;
+
+    @Column(name = "soldier_id")
+    private Long soldierId;
+
+    @Column(name = "device_id")
+    private Long deviceId;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(name = "event_type", nullable = false, columnDefinition = "event_type")
+    private EventType eventType;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "severity_level")
+    private SeverityLevel severity;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "event_source")
+    private EventSource source = EventSource.APP;
+
+    private String domain;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(columnDefinition = "block_category")
+    private BlockCategory category;
+
+    @Column(name = "occurred_at", nullable = false)
+    private Instant occurredAt;
+
+    @Column(name = "received_at", insertable = false, updatable = false)
+    private Instant receivedAt;
+
+    @Column(name = "detail_json", columnDefinition = "jsonb")
+    @ColumnTransformer(write = "?::jsonb")
+    private String detailJson;
+
+    @Column(nullable = false)
+    private boolean processed = false;
+
+    @Column(name = "processed_at")
+    private Instant processedAt;
+
+    // getters / setters
+    public Long getId() { return id; }
+    public String getEventCode() { return eventCode; }
+    public void setEventCode(String eventCode) { this.eventCode = eventCode; }
+    public Long getSoldierId() { return soldierId; }
+    public void setSoldierId(Long soldierId) { this.soldierId = soldierId; }
+    public Long getDeviceId() { return deviceId; }
+    public void setDeviceId(Long deviceId) { this.deviceId = deviceId; }
+    public EventType getEventType() { return eventType; }
+    public void setEventType(EventType eventType) { this.eventType = eventType; }
+    public SeverityLevel getSeverity() { return severity; }
+    public void setSeverity(SeverityLevel severity) { this.severity = severity; }
+    public EventSource getSource() { return source; }
+    public void setSource(EventSource source) { this.source = source; }
+    public String getDomain() { return domain; }
+    public void setDomain(String domain) { this.domain = domain; }
+    public BlockCategory getCategory() { return category; }
+    public void setCategory(BlockCategory category) { this.category = category; }
+    public Instant getOccurredAt() { return occurredAt; }
+    public void setOccurredAt(Instant occurredAt) { this.occurredAt = occurredAt; }
+    public Instant getReceivedAt() { return receivedAt; }
+    public String getDetailJson() { return detailJson; }
+    public void setDetailJson(String detailJson) { this.detailJson = detailJson; }
+    public boolean isProcessed() { return processed; }
+    public void setProcessed(boolean processed) { this.processed = processed; }
+    public Instant getProcessedAt() { return processedAt; }
+    public void setProcessedAt(Instant processedAt) { this.processedAt = processedAt; }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/EventRepository.java">
+package vn.quankhu.baove.event;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+
+public interface EventRepository extends JpaRepository<Event, Long> {
+    Optional<Event> findByEventCode(String eventCode);
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/EventService.java">
+package vn.quankhu.baove.event;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import vn.quankhu.baove.alert.AlertService;
+import vn.quankhu.baove.blocklist.BlockCategory;
+import vn.quankhu.baove.device.Device;
+import vn.quankhu.baove.device.DeviceRepository;
+import vn.quankhu.baove.event.dto.*;
+import vn.quankhu.baove.soldier.Soldier;
+import vn.quankhu.baove.soldier.SoldierRepository;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+
+@Service
+public class EventService {
+
+    private static final Logger log = LoggerFactory.getLogger(EventService.class);
+    private static final int MAX_BATCH = 50;
+
+    private final EventRepository eventRepo;
+    private final DeviceRepository deviceRepo;
+    private final SoldierRepository soldierRepo;
+    private final AlertService alertService;
+
+    @org.springframework.beans.factory.annotation.Value("${app.device.machine-code-secret}")
+    private String machineCodeSecret;
+
+    public EventService(EventRepository eventRepo,
+                        DeviceRepository deviceRepo,
+                        SoldierRepository soldierRepo,
+                        AlertService alertService) {
+        this.eventRepo = eventRepo;
+        this.deviceRepo = deviceRepo;
+        this.soldierRepo = soldierRepo;
+        this.alertService = alertService;
+    }
+
+    private Device verifyDevice(String machineCode, String qrSignature) {
+        if (machineCode == null || qrSignature == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thieu machineCode hoac qrSignature");
+        Device d = deviceRepo.findByMachineCode(machineCode)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Device khong ton tai"));
+        String expected = hmacSha256(machineCode);
+        if (!expected.equals(qrSignature))
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "QR signature khong hop le");
+        if (!d.isActive())
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Device bi khoa");
+        return d;
+    }
+
+    @Transactional
+    public EventBatchResponse ingest(EventBatchRequest req) {
+        Device device = verifyDevice(req.machineCode(), req.qrSignature());
+        List<EventItem> events = req.events();
+        if (events == null) events = List.of();
+        if (events.size() > MAX_BATCH)
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Batch qua " + MAX_BATCH);
+
+        int accepted = 0, duplicated = 0;
+        for (EventItem item : events) {
+            if (item.eventCode() == null || item.eventCode().isBlank()) continue;
+            if (eventRepo.findByEventCode(item.eventCode()).isPresent()) {
+                duplicated++;
+                continue;
+            }
+            Event e = new Event();
+            e.setEventCode(item.eventCode());
+            e.setDeviceId(device.getId());
+            e.setSoldierId(device.getSoldierId());
+            e.setEventType(EventType.valueOf(item.eventType()));
+            e.setSeverity(SeverityLevel.valueOf(item.severity()));
+            e.setSource(EventSource.APP);
+            e.setDomain(item.domain());
+            if (item.category() != null && !item.category().isBlank())
+                e.setCategory(BlockCategory.valueOf(item.category()));
+            e.setOccurredAt(item.occurredAt() != null ? item.occurredAt() : Instant.now());
+            e.setDetailJson(item.detail());
+            e = eventRepo.save(e);
+            accepted++;
+
+            // Nếu severity là RED hoặc YELLOW → tạo Alert
+            if (e.getSeverity() == SeverityLevel.RED || e.getSeverity() == SeverityLevel.YELLOW) {
+                alertService.createFromEvent(e);
+            }
+            e.setProcessed(true);
+            e.setProcessedAt(Instant.now());
+            eventRepo.save(e);
+        }
+        log.info("[EVENT INGEST] device={} received={} accepted={} dup={}",
+                device.getMachineCode(), events.size(), accepted, duplicated);
+        return new EventBatchResponse(events.size(), accepted, duplicated);
+    }
+
+    private String hmacSha256(String input) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(machineCodeSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] sig = mac.doFinal(input.getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/EventSource.java">
+package vn.quankhu.baove.event;
+
+public enum EventSource { APP, SERVER }
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/EventType.java">
+package vn.quankhu.baove.event;
+
+public enum EventType {
+    BLOCKED_VISIT,
+    DELIBERATE_ACCESS,
+    NAIVE_REPEAT_3,
+    VPN_OFF,
+    ADMIN_OFF,
+    APP_REMOVED_UNAUTH,
+    DEVICE_OFF,
+    HEARTBEAT_LOST_15,
+    PROTECT_LATE_60
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/PublicEventController.java">
+package vn.quankhu.baove.event;
+
+import org.springframework.web.bind.annotation.*;
+import vn.quankhu.baove.event.dto.EventBatchRequest;
+import vn.quankhu.baove.event.dto.EventBatchResponse;
+import vn.quankhu.baove.event.dto.HeartbeatRequest;
+import vn.quankhu.baove.event.dto.HeartbeatResponse;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/public")
+public class PublicEventController {
+
+    private final EventService eventService;
+
+    public PublicEventController(EventService eventService) {
+        this.eventService = eventService;
+    }
+
+    @PostMapping("/events")
+    public EventBatchResponse events(@RequestBody EventBatchRequest req) {
+        return eventService.ingest(req);
+    }
+
+    @PostMapping("/heartbeat")
+    public HeartbeatResponse heartbeat(@RequestBody HeartbeatRequest req) {
+        return new HeartbeatResponse(true, List.of());
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/event/SeverityLevel.java">
+package vn.quankhu.baove.event;
+
+public enum SeverityLevel { RED, YELLOW, RECORD }
+</file>
+
+<file path="backend/src/main/resources/db/migration/V4__ensure_soldiers.sql">
+-- V4: Dam bao 6 quan nhan seed luon ton tai.
+-- Idempotent: chay nhieu lan khong tao trung (nho UNIQUE service_number).
+INSERT INTO soldiers (full_name, service_number, birth_date, rank, position, unit_id, phone) VALUES
+  ('Nguyen Van An',   'QN001', '2000-01-15', 'Binh nhat',  'Chien sy',        4, '0901111111'),
+  ('Tran Van Binh',   'QN002', '2001-03-20', 'Binh nhi',   'Chien sy',        4, '0902222222'),
+  ('Le Hoang Cuong',  'QN003', '1999-07-08', 'Ha si',      'Tieu doi truong', 4, '0903333333'),
+  ('Pham Duc Dung',   'QN004', '2000-11-02', 'Binh nhat',  'Chien sy',        5, '0904444444'),
+  ('Hoang Van Em',    'QN005', '2002-05-25', 'Binh nhi',   'Chien sy',        5, '0905555555'),
+  ('Vu Thi Phuong',   'QN006', '2001-09-12', 'Binh nhat',  'Y ta',            5, '0906666666')
+ON CONFLICT (service_number) DO NOTHING;
+</file>
+
+<file path="scripts/cb1_demo_s.ps1">
+# scripts\test-event.ps1
+
+# 1. Lấy machineCode + qrSignature từ DB
+$row = docker exec -it baove-db psql -U baove -d baove -t -A -F ',' -c "SELECT machine_code, qr_signature FROM devices WHERE active = true ORDER BY id DESC LIMIT 1;"
+$parts = $row.Trim().Split(',')
+$machineCode = $parts[0]
+$qrSig = $parts[1]
+
+Write-Host "machineCode = $machineCode"
+Write-Host "qrSig       = $qrSig"
+
+# 2. Gửi event RED
+$body = @{
+    machineCode = $machineCode
+    qrSignature = $qrSig
+    events = @(
+        @{
+            eventCode = "evt-" + (Get-Random)
+            eventType = "DELIBERATE_ACCESS"
+            severity = "RED"
+            domain = "vn88.com"
+            category = "GAMBLING"
+            occurredAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            detail = '{"test":true,"source":"powershell"}'
+        }
+    )
+} | ConvertTo-Json -Depth 5
+
+Invoke-RestMethod "http://localhost:8080/api/public/events" -Method Post -ContentType "application/json" -Body $body
+</file>
+
+<file path="scripts/cb1_demo.ps1">
+$l = Invoke-RestMethod "http://localhost:8080/api/auth/login" -Method Post -ContentType "application/json" -Body (@{username="cb1_demo";password="Admin@12345"} | ConvertTo-Json)
+$v = Invoke-RestMethod "http://localhost:8080/api/auth/otp" -Method Post -ContentType "application/json" -Body (@{sessionToken=$l.sessionToken;otp=$l.devOtpCode} | ConvertTo-Json)
+$jwt = $v.accessToken
+Write-Host $jwt
+</file>
+
+<file path="scripts/check_db.ps1">
+$env:PGPASSWORD = "baove_dev"
+
+Write-Host "Soldiers:"
+psql -U baove -h localhost -d baove -c "SELECT id, service_number, full_name, unit_id FROM soldiers ORDER BY id LIMIT 5;"
+
+Write-Host "Officers:"
+psql -U baove -h localhost -d baove -c "SELECT id, username, role, unit_id FROM officers ORDER BY id;"
+
+Write-Host "Devices:"
+psql -U baove -h localhost -d baove -c "SELECT COUNT(*) AS total FROM devices;"
+</file>
+
+<file path="scripts/reg_test.ps1">
+# scripts\register-and-test.ps1
+$ErrorActionPreference = "Stop"
+$api = "http://localhost:8080"
+
+Write-Host "1) Dang ky thiet bi qua API..." -ForegroundColor Cyan
+$regBody = @{
+    fullName = "Nguyen Van An"
+    serviceNumber = "QN001"
+    birthDate = "2000-01-15"
+    rank = "Binh nhat"
+    position = "Chien sy"
+    unitId = 4
+    phone = "0901111111"
+    deviceBrand = "Samsung"
+    deviceModel = "Galaxy A54"
+    androidVersion = "14"
+    androidId = "abc123def456"
+    imei = "123456789012345"
+    appVersion = "1.0.0"
+} | ConvertTo-Json
+
+$reg = Invoke-RestMethod "$api/api/public/registrations" -Method Post -ContentType "application/json" -Body $regBody
+$machineCode = $reg.machineCode
+$qrSig = $reg.qrSignature
+Write-Host "   => registrationId = $($reg.registrationId)" -ForegroundColor Green
+Write-Host "   => machineCode    = $machineCode" -ForegroundColor Green
+Write-Host "   => qrSig          = $qrSig" -ForegroundColor Green
+
+Write-Host "`n2) Gui event RED..." -ForegroundColor Cyan
+$body = @{
+    machineCode = $machineCode
+    qrSignature = $qrSig
+    events = @(
+        @{
+            eventCode = "test-evt-" + (Get-Random)
+            eventType = "DELIBERATE_ACCESS"
+            severity = "RED"
+            domain = "vn88.com"
+            category = "GAMBLING"
+            occurredAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            detail = '{"test":true}'
+        }
+    )
+} | ConvertTo-Json -Depth 5
+
+$resp = Invoke-RestMethod "$api/api/public/events" -Method Post -ContentType "application/json" -Body $body
+Write-Host "   => received=$($resp.received) accepted=$($resp.accepted) dup=$($resp.duplicated)" -ForegroundColor Green
+
+Write-Host "`n3) Xem log backend..." -ForegroundColor Cyan
+Start-Sleep -Seconds 1
+docker logs baove-backend --tail 10 | Select-String "EVENT INGEST|WS PUSH"
+</file>
+
+<file path="scripts/seed_device.ps1">
+# scripts\seed-device.ps1
+$ErrorActionPreference = "Stop"
+
+$secret = "dev-hmac-secret-please-change-in-prod-32bytes-min"
+
+# 1. Sinh machineCode + qrSig
+$machineCode = [guid]::NewGuid().ToString()
+$hmac = New-Object System.Security.Cryptography.HMACSHA256
+$hmac.Key = [System.Text.Encoding]::UTF8.GetBytes($secret)
+$hash = $hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($machineCode))
+$base64 = [System.Convert]::ToBase64String($hash)
+$qrSig = $base64.Replace('+','-').Replace('/','_').TrimEnd('=')
+
+Write-Host "machineCode = $machineCode" -ForegroundColor Cyan
+Write-Host "qrSig       = $qrSig" -ForegroundColor Cyan
+
+# 2. Lấy soldierId QN001 từ DOCKER Postgres
+$soldierIdRaw = docker exec baove-db psql -U baove -d baove -t -A -c "SELECT id FROM soldiers WHERE service_number='QN001' LIMIT 1;"
+if (-not $soldierIdRaw) {
+    Write-Host "LOI: Khong co soldier QN001 trong Docker DB." -ForegroundColor Red
+    Write-Host "Chay: docker exec -i baove-db psql -U baove -d baove < scripts\seed-soldiers.sql" -ForegroundColor Yellow
+    exit 1
+}
+$soldierId = $soldierIdRaw.Trim()
+Write-Host "soldierId   = $soldierId" -ForegroundColor Cyan
+
+# 3. Insert device vào DOCKER Postgres
+$sql = "INSERT INTO devices (soldier_id, platform, brand, model, android_version, android_id, imei, machine_code, qr_signature, qr_signature_issued_at, app_version, active) VALUES ($soldierId, 'ANDROID', 'Test', 'TestDevice', '14', 'seed-android-id', '000000000000000', '$machineCode', '$qrSig', now(), '1.0.0', true) RETURNING id;"
+
+$sql | docker exec -i baove-db psql -U baove -d baove -t -A
+
+Write-Host "`nDevice da tao trong Docker DB." -ForegroundColor Green
+Write-Host "Chay tiep: .\test_event.ps1" -ForegroundColor Green
+</file>
+
+<file path="scripts/test_event.ps1">
+# scripts\test_event.ps1
+$ErrorActionPreference = "Stop"
+$api = "http://localhost:8080"
+
+Write-Host "1) Lay device tu DOCKER DB..." -ForegroundColor Cyan
+$row = (docker exec baove-db psql -U baove -d baove -t -A -F '|' -c "SELECT machine_code, qr_signature FROM devices WHERE active = true ORDER BY id DESC LIMIT 1;").Trim()
+if (-not $row) { throw "Khong co device active trong Docker DB. Chay .\seed-device.ps1 truoc." }
+
+$parts = $row.Split('|')
+$machineCode = $parts[0].Trim()
+$qrSig = $parts[1].Trim()
+Write-Host "   machineCode = $machineCode" -ForegroundColor Gray
+Write-Host "   qrSig       = $qrSig" -ForegroundColor Gray
+
+Write-Host "`n2) Gui event RED..." -ForegroundColor Cyan
+$body = @{
+    machineCode = $machineCode
+    qrSignature = $qrSig
+    events = @(
+        @{
+            eventCode = "test-evt-" + (Get-Random)
+            eventType = "DELIBERATE_ACCESS"
+            severity = "RED"
+            domain = "vn88.com"
+            category = "GAMBLING"
+            occurredAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            detail = '{"test":true}'
+        }
+    )
+} | ConvertTo-Json -Depth 5
+
+try {
+    $resp = Invoke-RestMethod "$api/api/public/events" -Method Post -ContentType "application/json" -Body $body
+    Write-Host "   => received=$($resp.received) accepted=$($resp.accepted) dup=$($resp.duplicated)" -ForegroundColor Green
+} catch {
+    $ex = $_.Exception
+    Write-Host "   HTTP LOI: $($ex.Response.StatusCode)" -ForegroundColor Red
+    try {
+        $r = New-Object System.IO.StreamReader($ex.Response.GetResponseStream())
+        Write-Host "   Body: $($r.ReadToEnd())" -ForegroundColor Red
+    } catch {}
+    throw
+}
+
+Write-Host "`n3) Xem log backend..." -ForegroundColor Cyan
+docker logs baove-backend --tail 10 | Select-String "EVENT INGEST|WS PUSH"
+</file>
+
+<file path="android/app/src/androidTest/java/vn/quankhu/baove/app/ExampleInstrumentedTest.java">
+package vn.quankhu.baove.app;
+
+import android.content.Context;
+
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import static org.junit.Assert.*;
+
+/**
+ * Instrumented test, which will execute on an Android device.
+ *
+ * @see <a href="http://d.android.com/tools/testing">Testing documentation</a>
+ */
+@RunWith(AndroidJUnit4.class)
+public class ExampleInstrumentedTest {
+    @Test
+    public void useAppContext() {
+        // Context of the app under test.
+        Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertEquals("vn.quankhu.baove.app", appContext.getPackageName());
+    }
+}
+</file>
 
 <file path="android/app/src/main/java/vn/quankhu/baove/app/api/dto/BlocklistResponse.java">
 package vn.quankhu.baove.app.api.dto;
@@ -415,6 +2244,10 @@ import retrofit2.http.GET;
 import retrofit2.http.POST;
 import retrofit2.http.Path;
 import vn.quankhu.baove.app.api.dto.BlocklistResponse;
+import vn.quankhu.baove.app.api.dto.EventBatchRequest;
+import vn.quankhu.baove.app.api.dto.EventBatchResponse;
+import vn.quankhu.baove.app.api.dto.HeartbeatRequest;
+import vn.quankhu.baove.app.api.dto.HeartbeatResponse;
 import vn.quankhu.baove.app.api.dto.RegisterRequest;
 import vn.quankhu.baove.app.api.dto.RegisterResponse;
 import vn.quankhu.baove.app.api.dto.UnitDto;
@@ -431,6 +2264,12 @@ public interface ApiService {
 
     @GET("/api/public/blocklist")
     Call<BlocklistResponse> getBlocklist();
+
+    @POST("/api/public/events")
+    Call<EventBatchResponse> postEvents(@Body EventBatchRequest req);
+
+    @POST("/api/public/heartbeat")
+    Call<HeartbeatResponse> postHeartbeat(@Body HeartbeatRequest req);
 }
 </file>
 
@@ -443,11 +2282,15 @@ import androidx.room.Database;
 import androidx.room.Room;
 import androidx.room.RoomDatabase;
 
-@Database(entities = { BlockedDomain.class }, version = 1, exportSchema = false)
+@Database(
+        entities = { BlockedDomain.class, EventEntity.class },
+        version = 2,
+        exportSchema = false)
 public abstract class AppDatabase extends RoomDatabase {
     private static volatile AppDatabase instance;
 
     public abstract BlockedDomainDao blocklistDao();
+    public abstract EventDao eventDao();
 
     public static AppDatabase get(Context ctx) {
         if (instance == null) {
@@ -1026,6 +2869,21 @@ public class IpPacket {
 }
 </file>
 
+<file path="android/app/src/main/keepRules/rules.keep">
+# Add project specific R8 rules here.
+# AGP will combine all keep rule files in src/main/keepRules to pass to R8
+#
+# For more details, see
+#   https://d.android.com/r/tools/r8/keep-rules
+
+# If your project uses WebView with JS, uncomment the following
+# and specify the fully qualified class name to the JavaScript interface
+# class:
+#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
+#   public *;
+#}
+</file>
+
 <file path="android/app/src/main/res/drawable/bg_spinner.xml">
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
@@ -1033,6 +2891,212 @@ public class IpPacket {
     <stroke android:width="1dp" android:color="@color/slate_200"/>
     <corners android:radius="8dp"/>
 </shape>
+</file>
+
+<file path="android/app/src/main/res/drawable/ic_launcher_background.xml">
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#3DDC84"
+        android:pathData="M0,0h108v108h-108z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M9,0L9,108"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M19,0L19,108"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M29,0L29,108"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,0L39,108"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M49,0L49,108"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M59,0L59,108"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M69,0L69,108"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M79,0L79,108"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M89,0L89,108"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M99,0L99,108"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,9L108,9"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,19L108,19"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,29L108,29"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,39L108,39"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,49L108,49"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,59L108,59"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,69L108,69"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,79L108,79"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,89L108,89"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M0,99L108,99"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M19,29L89,29"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M19,39L89,39"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M19,49L89,49"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M19,59L89,59"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M19,69L89,69"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M19,79L89,79"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M29,19L29,89"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,19L39,89"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M49,19L49,89"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M59,19L59,89"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M69,19L69,89"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M79,19L79,89"
+        android:strokeWidth="0.8"
+        android:strokeColor="#33FFFFFF" />
+</vector>
+</file>
+
+<file path="android/app/src/main/res/drawable/ic_launcher_foreground.xml">
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M31,63.928c0,0 6.4,-11 12.1,-13.1c7.2,-2.6 26,-1.4 26,-1.4l38.1,38.1L107,108.928l-32,-1L31,63.928z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="85.84757"
+                android:endY="92.4963"
+                android:startX="42.9492"
+                android:startY="49.59793"
+                android:type="linear">
+                <item
+                    android:color="#44000000"
+                    android:offset="0.0" />
+                <item
+                    android:color="#00000000"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="nonZero"
+        android:pathData="M65.3,45.828l3.8,-6.6c0.2,-0.4 0.1,-0.9 -0.3,-1.1c-0.4,-0.2 -0.9,-0.1 -1.1,0.3l-3.9,6.7c-6.3,-2.8 -13.4,-2.8 -19.7,0l-3.9,-6.7c-0.2,-0.4 -0.7,-0.5 -1.1,-0.3C38.8,38.328 38.7,38.828 38.9,39.228l3.8,6.6C36.2,49.428 31.7,56.028 31,63.928h46C76.3,56.028 71.8,49.428 65.3,45.828zM43.4,57.328c-0.8,0 -1.5,-0.5 -1.8,-1.2c-0.3,-0.7 -0.1,-1.5 0.4,-2.1c0.5,-0.5 1.4,-0.7 2.1,-0.4c0.7,0.3 1.2,1 1.2,1.8C45.3,56.528 44.5,57.328 43.4,57.328L43.4,57.328zM64.6,57.328c-0.8,0 -1.5,-0.5 -1.8,-1.2s-0.1,-1.5 0.4,-2.1c0.5,-0.5 1.4,-0.7 2.1,-0.4c0.7,0.3 1.2,1 1.2,1.8C66.5,56.528 65.6,57.328 64.6,57.328L64.6,57.328z"
+        android:strokeWidth="1"
+        android:strokeColor="#00000000" />
+</vector>
 </file>
 
 <file path="android/app/src/main/res/layout/activity_register.xml">
@@ -1264,564 +3328,6 @@ public class IpPacket {
 </LinearLayout>
 </file>
 
-<file path="android/app/src/main/res/xml/network_security_config.xml">
-<?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
-    <!-- Dev only: cho phép HTTP tới emulator host & localhost.
-         Thêm IP LAN vào đây khi test máy thật, ví dụ 192.168.1.100. -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">10.0.2.2</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">localhost</domain>
-        <!-- Thêm khi test máy thật: -->
-        <!-- <domain includeSubdomains="false">192.168.1.100</domain> -->
-    </domain-config>
-    <base-config cleartextTrafficPermitted="false"/>
-</network-security-config>
-</file>
-
-<file path="android/app/src/androidTest/java/vn/quankhu/baove/app/ExampleInstrumentedTest.java">
-package vn.quankhu.baove.app;
-
-import android.content.Context;
-
-import androidx.test.platform.app.InstrumentationRegistry;
-import androidx.test.ext.junit.runners.AndroidJUnit4;
-
-import org.junit.Test;
-import org.junit.runner.RunWith;
-
-import static org.junit.Assert.*;
-
-/**
- * Instrumented test, which will execute on an Android device.
- *
- * @see <a href="http://d.android.com/tools/testing">Testing documentation</a>
- */
-@RunWith(AndroidJUnit4.class)
-public class ExampleInstrumentedTest {
-    @Test
-    public void useAppContext() {
-        // Context of the app under test.
-        Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        assertEquals("vn.quankhu.baove.app", appContext.getPackageName());
-    }
-}
-</file>
-
-<file path="android/app/src/main/java/vn/quankhu/baove/app/vpn/LocalVpnService.java">
-package vn.quankhu.baove.app.vpn;
-
-import android.annotation.SuppressLint;
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
-import android.content.Intent;
-import android.content.pm.ServiceInfo;
-import android.net.VpnService;
-import android.os.Build;
-import android.os.ParcelFileDescriptor;
-import android.util.Log;
-
-import androidx.core.app.NotificationCompat;
-import androidx.core.app.ServiceCompat;
-
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
-import java.net.InetAddress;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
-
-import vn.quankhu.baove.app.MainActivity;
-import vn.quankhu.baove.app.R;
-import vn.quankhu.baove.app.data.AppDatabase;
-import vn.quankhu.baove.app.data.BlockedDomainDao;
-import vn.quankhu.baove.app.util.Prefs;
-
-@SuppressLint("VpnServicePolicy")
-public class LocalVpnService extends VpnService {
-    private static final String TAG = "LocalVpnService";
-    public static final String ACTION_START = "vn.quankhu.baove.app.VPN_START";
-    public static final String ACTION_STOP  = "vn.quankhu.baove.app.VPN_STOP";
-
-    private static final String CHANNEL_ID = "vpn_status_channel";
-    private static final int NOTIFICATION_ID = 1001;
-
-    // Tunnel sẽ có IP 10.0.0.2; DNS hệ thống bị override sang 10.0.0.1
-    private static final String TUN_IP  = "10.0.0.2";
-    private static final String FAKE_DNS = "10.0.0.1";
-    private static final String UPSTREAM_DNS = "8.8.8.8";
-
-    private ParcelFileDescriptor tunFd;
-    private Thread vpnThread;
-    private volatile boolean running = false;
-
-    private final AtomicInteger blockedCount = new AtomicInteger(0);
-    private final AtomicInteger totalQueries = new AtomicInteger(0);
-
-    private List<String> blocklistCache;
-    private long lastBlocklistRefresh = 0L;
-
-    @Override
-    public void onCreate() {
-        super.onCreate();
-        createNotificationChannel();
-    }
-
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            Log.i(TAG, "Stop requested");
-            stopVpn();
-            return START_NOT_STICKY;
-        }
-        Log.i(TAG, "Start requested");
-        startVpn();
-        return START_STICKY;
-    }
-
-    @Override
-    public void onDestroy() {
-        Log.i(TAG, "onDestroy");
-        stopVpn();
-        super.onDestroy();
-    }
-
-    // ------------------------------------------------------------------
-    // Start / Stop
-    // ------------------------------------------------------------------
-    private void startVpn() {
-        if (running) {
-            Log.i(TAG, "already running");
-            return;
-        }
-        try {
-            Builder b = new Builder();
-            b.setSession("BaoVeQN");
-            b.addAddress(TUN_IP, 32);
-            b.addDnsServer(FAKE_DNS);
-            b.addRoute(FAKE_DNS, 32);
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                b.setMetered(false);
-            }
-
-            tunFd = b.establish();
-            if (tunFd == null) {
-                Log.e(TAG, "establish() returned null - VPN permission denied?");
-                Prefs.setVpnRunning(this, false);
-                stopSelf();
-                return;
-            }
-
-            running = true;
-            blockedCount.set(0);
-            totalQueries.set(0);
-            Prefs.setVpnRunning(this, true);
-
-            Notification n = buildNotification();
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                ServiceCompat.startForeground(this, NOTIFICATION_ID, n,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-            } else {
-                startForeground(NOTIFICATION_ID, n);
-            }
-
-            vpnThread = new Thread(this::vpnLoop, "vpn-loop");
-            vpnThread.start();
-            Log.i(TAG, "VPN started, tunnel established");
-        } catch (Exception e) {
-            Log.e(TAG, "startVpn failed", e);
-            Prefs.setVpnRunning(this, false);
-            stopSelf();
-        }
-    }
-
-    private void stopVpn() {
-        running = false;
-        Prefs.setVpnRunning(this, false);
-        if (vpnThread != null) {
-            vpnThread.interrupt();
-            vpnThread = null;
-        }
-        try {
-            if (tunFd != null) {
-                tunFd.close();
-                tunFd = null;
-            }
-        } catch (Exception ignored) {}
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-        } catch (Exception ignored) {}
-        stopSelf();
-    }
-
-    // ------------------------------------------------------------------
-    // Main loop: đọc packet từ tun, xử lý DNS, ghi response
-    // ------------------------------------------------------------------
-    private void vpnLoop() {
-        FileInputStream in;
-        FileOutputStream out;
-        try {
-            in = new FileInputStream(tunFd.getFileDescriptor());
-            out = new FileOutputStream(tunFd.getFileDescriptor());
-        } catch (Exception e) {
-            Log.e(TAG, "cannot open tun streams", e);
-            return;
-        }
-
-        BlockedDomainDao dao = AppDatabase.get(this).blocklistDao();
-        byte[] buf = new byte[32768];
-
-        while (running) {
-            try {
-                int len = in.read(buf);
-                if (len <= 0) continue;
-
-                IpPacket.Ipv4 ip = IpPacket.parseIpv4(buf, len);
-                if (ip == null) continue;
-                if (ip.protocol != 17) continue;   // chỉ UDP
-                if (ip.payloadLength < 8) continue;
-
-                int srcPort = ((buf[ip.payloadOffset] & 0xFF) << 8) | (buf[ip.payloadOffset + 1] & 0xFF);
-                int dstPort = ((buf[ip.payloadOffset + 2] & 0xFF) << 8) | (buf[ip.payloadOffset + 3] & 0xFF);
-                if (dstPort != 53) continue;       // chỉ DNS
-
-                int dnsOffset = ip.payloadOffset + 8;
-                int dnsLen = ip.payloadLength - 8;
-                byte[] dnsData = Arrays.copyOfRange(buf, dnsOffset, dnsOffset + dnsLen);
-
-                DnsPacket.Query q = DnsPacket.parse(dnsData, dnsLen);
-                if (q == null) continue;
-
-                totalQueries.incrementAndGet();
-
-                long now = System.currentTimeMillis();
-                if (blocklistCache == null || now - lastBlocklistRefresh > 60_000) {
-                    try {
-                        blocklistCache = dao.getAllDomains();
-                        lastBlocklistRefresh = now;
-                        Log.i(TAG, "blocklist refreshed: " +
-                                (blocklistCache == null ? 0 : blocklistCache.size()) + " domains");
-                    } catch (Exception e) {
-                        Log.w(TAG, "cannot load blocklist", e);
-                        blocklistCache = Collections.emptyList();
-                    }
-                }
-
-                boolean blocked = isBlocked(q.domain);
-
-                byte[] response;
-                if (blocked) {
-                    blockedCount.incrementAndGet();
-                    Log.i(TAG, "BLOCKED " + q.domain + " (total=" + blockedCount.get() + ")");
-                    response = DnsPacket.nxdomain(q);
-                } else {
-                    response = forwardDns(dnsData, dnsLen);
-                    if (response == null) continue;
-                }
-
-                byte[] replyIp = IpPacket.buildIpv4Udp(
-                        ip.dstIp, ip.srcIp, 53, srcPort, response);
-                out.write(replyIp);
-            } catch (Exception e) {
-                if (!running) break;
-                Log.w(TAG, "loop error", e);
-            }
-        }
-        Log.i(TAG, "loop ended. total=" + totalQueries.get() + " blocked=" + blockedCount.get());
-    }
-
-    private boolean isBlocked(String domain) {
-        if (domain == null || blocklistCache == null || blocklistCache.isEmpty()) return false;
-        for (String d : blocklistCache) {
-            if (d == null || d.isEmpty()) continue;
-            if (domain.equals(d)) return true;
-            if (domain.endsWith("." + d)) return true;
-        }
-        return false;
-    }
-
-    private byte[] forwardDns(byte[] query, int length) {
-        DatagramSocket sock = null;
-        try {
-            sock = new DatagramSocket();
-            protect(sock);                 // không bị loop qua tun
-            sock.setSoTimeout(3000);
-            InetAddress dns = InetAddress.getByName(UPSTREAM_DNS);
-            DatagramPacket out = new DatagramPacket(query, length, dns, 53);
-            sock.send(out);
-            byte[] rbuf = new byte[2048];
-            DatagramPacket resp = new DatagramPacket(rbuf, rbuf.length);
-            sock.receive(resp);
-            return Arrays.copyOf(rbuf, resp.getLength());
-        } catch (Exception e) {
-            Log.w(TAG, "forwardDns failed", e);
-            return null;
-        } finally {
-            if (sock != null) sock.close();
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Notification
-    // ------------------------------------------------------------------
-    private void createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID, "Trạng thái bảo vệ VPN",
-                    NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("Hiển thị khi VPN đang bảo vệ điện thoại");
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm != null) nm.createNotificationChannel(ch);
-        }
-    }
-
-    private Notification buildNotification() {
-        Intent open = new Intent(this, MainActivity.class);
-        PendingIntent pi = PendingIntent.getActivity(this, 0, open,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-
-        String text = "VPN đang chạy — đã chặn " + blockedCount.get() + " truy vấn";
-
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("Bảo vệ quân nhân")
-                .setContentText(text)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentIntent(pi)
-                .setOngoing(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .build();
-    }
-}
-</file>
-
-<file path="android/app/src/main/keepRules/rules.keep">
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
-
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-</file>
-
-<file path="android/app/src/main/res/drawable/ic_launcher_background.xml">
-<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#3DDC84"
-        android:pathData="M0,0h108v108h-108z" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M9,0L9,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M19,0L19,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M29,0L29,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M39,0L39,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M49,0L49,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M59,0L59,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M69,0L69,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M79,0L79,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M89,0L89,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M99,0L99,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,9L108,9"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,19L108,19"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,29L108,29"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,39L108,39"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,49L108,49"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,59L108,59"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,69L108,69"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,79L108,79"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,89L108,89"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,99L108,99"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M19,29L89,29"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M19,39L89,39"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M19,49L89,49"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M19,59L89,59"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M19,69L89,69"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M19,79L89,79"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M29,19L29,89"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M39,19L39,89"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M49,19L49,89"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M59,19L59,89"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M69,19L69,89"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M79,19L79,89"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF" />
-</vector>
-</file>
-
-<file path="android/app/src/main/res/drawable/ic_launcher_foreground.xml">
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path android:pathData="M31,63.928c0,0 6.4,-11 12.1,-13.1c7.2,-2.6 26,-1.4 26,-1.4l38.1,38.1L107,108.928l-32,-1L31,63.928z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="85.84757"
-                android:endY="92.4963"
-                android:startX="42.9492"
-                android:startY="49.59793"
-                android:type="linear">
-                <item
-                    android:color="#44000000"
-                    android:offset="0.0" />
-                <item
-                    android:color="#00000000"
-                    android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="nonZero"
-        android:pathData="M65.3,45.828l3.8,-6.6c0.2,-0.4 0.1,-0.9 -0.3,-1.1c-0.4,-0.2 -0.9,-0.1 -1.1,0.3l-3.9,6.7c-6.3,-2.8 -13.4,-2.8 -19.7,0l-3.9,-6.7c-0.2,-0.4 -0.7,-0.5 -1.1,-0.3C38.8,38.328 38.7,38.828 38.9,39.228l3.8,6.6C36.2,49.428 31.7,56.028 31,63.928h46C76.3,56.028 71.8,49.428 65.3,45.828zM43.4,57.328c-0.8,0 -1.5,-0.5 -1.8,-1.2c-0.3,-0.7 -0.1,-1.5 0.4,-2.1c0.5,-0.5 1.4,-0.7 2.1,-0.4c0.7,0.3 1.2,1 1.2,1.8C45.3,56.528 44.5,57.328 43.4,57.328L43.4,57.328zM64.6,57.328c-0.8,0 -1.5,-0.5 -1.8,-1.2s-0.1,-1.5 0.4,-2.1c0.5,-0.5 1.4,-0.7 2.1,-0.4c0.7,0.3 1.2,1 1.2,1.8C66.5,56.528 65.6,57.328 64.6,57.328L64.6,57.328z"
-        android:strokeWidth="1"
-        android:strokeColor="#00000000" />
-</vector>
-</file>
-
 <file path="android/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml">
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
@@ -1838,45 +3344,6 @@ public class LocalVpnService extends VpnService {
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
     <monochrome android:drawable="@drawable/ic_launcher_foreground" />
 </adaptive-icon>
-</file>
-
-<file path="android/app/src/main/res/values/colors.xml">
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
-    <color name="emerald_600">#059669</color>
-    <color name="emerald_700">#047857</color>
-    <color name="slate_50">#F8FAFC</color>
-    <color name="slate_200">#E2E8F0</color>
-    <color name="slate_500">#64748B</color>
-    <color name="slate_700">#334155</color>
-    <color name="slate_900">#0F172A</color>
-    <color name="red_600">#DC2626</color>
-    <color name="amber_600">#D97706</color>
-</resources>
-</file>
-
-<file path="android/app/src/main/res/values/strings.xml">
-<resources>
-    <string name="app_name">PhanMemBaoVeQuanNhan</string>
-
-    <string name="register_title">Đăng ký quân nhân</string>
-    <string name="main_title">Bảo vệ quân nhân</string>
-
-    <string name="btn_sync_blocklist">Tải blocklist</string>
-    <string name="btn_register">Đăng ký</string>
-    <string name="btn_check_status">Kiểm tra trạng thái</string>
-    <string name="btn_vpn_on">Bật VPN</string>
-    <string name="btn_vpn_off">Tắt VPN</string>
-    <string name="btn_submit_register">Gửi đăng ký</string>
-    <string name="btn_cancel">Hủy</string>
-    <string name="btn_copy">Sao chép</string>
-    <string name="btn_ok">OK</string>
-
-    <string name="status_no_register">Chưa đăng ký</string>
-    <string name="status_blocklist_format">Blocklist: v%1$d — %2$d domain</string>
-</resources>
 </file>
 
 <file path="android/app/src/main/res/values/themes.xml">
@@ -1939,6 +3406,22 @@ public class LocalVpnService extends VpnService {
 </data-extraction-rules>
 </file>
 
+<file path="android/app/src/main/res/xml/network_security_config.xml">
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Dev only: cho phép HTTP tới emulator host & localhost.
+         Thêm IP LAN vào đây khi test máy thật, ví dụ 192.168.1.100. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <!-- Thêm khi test máy thật: -->
+        <!-- <domain includeSubdomains="false">192.168.1.100</domain> -->
+    </domain-config>
+    <base-config cleartextTrafficPermitted="false"/>
+</network-security-config>
+</file>
+
 <file path="android/app/src/test/java/vn/quankhu/baove/app/ExampleUnitTest.java">
 package vn.quankhu.baove.app;
 
@@ -1964,17 +3447,17 @@ public class ExampleUnitTest {
 </file>
 
 <file path="android/gradle/gradle-daemon-jvm.properties">
-#This file is generated by updateDaemonJvm
-toolchainUrl.FREE_BSD.AARCH64=https\://api.foojay.io/disco/v3.0/ids/cf726b4a1c84b50457225f9bba6d7650/redirect
-toolchainUrl.FREE_BSD.X86_64=https\://api.foojay.io/disco/v3.0/ids/fa1e318c287360478e3c83a9a3ef1007/redirect
-toolchainUrl.LINUX.AARCH64=https\://api.foojay.io/disco/v3.0/ids/cf726b4a1c84b50457225f9bba6d7650/redirect
-toolchainUrl.LINUX.X86_64=https\://api.foojay.io/disco/v3.0/ids/fa1e318c287360478e3c83a9a3ef1007/redirect
-toolchainUrl.MAC_OS.AARCH64=https\://api.foojay.io/disco/v3.0/ids/c2dd35c9d0aaf0ba6ad0791320f99dfc/redirect
-toolchainUrl.MAC_OS.X86_64=https\://api.foojay.io/disco/v3.0/ids/e5810bd7fd1f8a586644409d395a7e55/redirect
-toolchainUrl.UNIX.AARCH64=https\://api.foojay.io/disco/v3.0/ids/cf726b4a1c84b50457225f9bba6d7650/redirect
-toolchainUrl.UNIX.X86_64=https\://api.foojay.io/disco/v3.0/ids/fa1e318c287360478e3c83a9a3ef1007/redirect
-toolchainUrl.WINDOWS.AARCH64=https\://api.foojay.io/disco/v3.0/ids/7b3c4877c0749019e6805bb61e421497/redirect
-toolchainUrl.WINDOWS.X86_64=https\://api.foojay.io/disco/v3.0/ids/d76df094a9cbbabd3b08251f9e61444a/redirect
+#This file is generated by :updateDaemonJvm
+toolchainUrl.FREE_BSD.AARCH64=https\://api.foojay.io/disco/v3.0/ids/f8ac1fda746e772cf5b0f48554982722/redirect
+toolchainUrl.FREE_BSD.X86_64=https\://api.foojay.io/disco/v3.0/ids/b4d79acf73eaf165b8c6bc8fba023764/redirect
+toolchainUrl.LINUX.AARCH64=https\://api.foojay.io/disco/v3.0/ids/f8ac1fda746e772cf5b0f48554982722/redirect
+toolchainUrl.LINUX.X86_64=https\://api.foojay.io/disco/v3.0/ids/b4d79acf73eaf165b8c6bc8fba023764/redirect
+toolchainUrl.MAC_OS.AARCH64=https\://api.foojay.io/disco/v3.0/ids/54e1f31b8c26d88fb972744b5f1ba132/redirect
+toolchainUrl.MAC_OS.X86_64=https\://api.foojay.io/disco/v3.0/ids/7c3593fb729bc79a24557ddfe52a53a6/redirect
+toolchainUrl.UNIX.AARCH64=https\://api.foojay.io/disco/v3.0/ids/f8ac1fda746e772cf5b0f48554982722/redirect
+toolchainUrl.UNIX.X86_64=https\://api.foojay.io/disco/v3.0/ids/b4d79acf73eaf165b8c6bc8fba023764/redirect
+toolchainUrl.WINDOWS.X86_64=https\://api.foojay.io/disco/v3.0/ids/832ed89f4b59e936e5cbc9a5b76b3411/redirect
+toolchainVendor=ADOPTIUM
 toolchainVersion=25
 </file>
 
@@ -3527,6 +5010,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface OfficerRepository extends JpaRepository<Officer, Long>{
     Optional<Officer> findByUsername(String username);
+    Optional<Officer> findFirstByRoleAndUnitId(vn.quankhu.baove.officer.UserRole role, Long unitId);
 }
 </file>
 
@@ -7138,587 +8622,371 @@ export default defineConfig([
 }
 </file>
 
-<file path="android/app/src/main/java/vn/quankhu/baove/app/MainActivity.java">
-package vn.quankhu.baove.app;
+<file path="android/app/src/main/java/vn/quankhu/baove/app/vpn/LocalVpnService.java">
+package vn.quankhu.baove.app.vpn;
 
-import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Intent;
-import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.net.VpnService;
 import android.os.Build;
-import android.os.Bundle;
-import android.text.InputType;
-import android.view.View;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.ProgressBar;
-import android.widget.TextView;
-import android.widget.Toast;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.util.Log;
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.ServiceCompat;
 
-import java.util.concurrent.Executors;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
+import vn.quankhu.baove.app.MainActivity;
+import vn.quankhu.baove.app.R;
+import vn.quankhu.baove.app.admin.AdminManager;
 import vn.quankhu.baove.app.api.ApiClient;
-import vn.quankhu.baove.app.api.dto.RegisterResponse;
+import vn.quankhu.baove.app.api.dto.HeartbeatRequest;
+import vn.quankhu.baove.app.api.dto.HeartbeatResponse;
 import vn.quankhu.baove.app.data.AppDatabase;
-import vn.quankhu.baove.app.data.BlocklistSyncManager;
-import vn.quankhu.baove.app.ui.RegisterActivity;
+import vn.quankhu.baove.app.data.BlockedDomainDao;
+import vn.quankhu.baove.app.data.EventQueue;
+import vn.quankhu.baove.app.rule.BlocklistFilter;
+import vn.quankhu.baove.app.rule.Rule2Min;
+import vn.quankhu.baove.app.util.DeviceInfo;
 import vn.quankhu.baove.app.util.Prefs;
-import vn.quankhu.baove.app.vpn.LocalVpnService;
 
-public class MainActivity extends AppCompatActivity {
+@SuppressLint("VpnServicePolicy")
+public class LocalVpnService extends VpnService {
+    private static final String TAG = "LocalVpnService";
+    public static final String ACTION_START = "vn.quankhu.baove.app.VPN_START";
+    public static final String ACTION_STOP  = "vn.quankhu.baove.app.VPN_STOP";
 
-    private TextView tvStatus, tvBlocklist, tvMachine, tvRegisterStatus;
-    private Button btnSync, btnRegister, btnCheck, btnVpn, btnStopVpn;
-    private ProgressBar progress;
+    private static final String CHANNEL_ID = "vpn_status_channel";
+    private static final int NOTIFICATION_ID = 1001;
 
-    private boolean vpnRunning = false;
+    private static final String TUN_IP  = "10.0.0.2";
+    private static final String FAKE_DNS = "10.0.0.1";
+    private static final String UPSTREAM_DNS = "8.8.8.8";
+    private static final long HEARTBEAT_MS = 5 * 60 * 1000L;
 
-    private ActivityResultLauncher<Intent> vpnConsentLauncher;
-    private ActivityResultLauncher<String> notifPermLauncher;
-    private ActivityResultLauncher<Intent> registerLauncher;
+    private ParcelFileDescriptor tunFd;
+    private Thread vpnThread;
+    private volatile boolean running = false;
+
+    private final AtomicInteger blockedCount = new AtomicInteger(0);
+    private final AtomicInteger totalQueries = new AtomicInteger(0);
+
+    private List<String> blocklistCache;
+    private long lastBlocklistRefresh = 0L;
+
+    private final Handler heartbeatHandler = new Handler(Looper.getMainLooper());
+    private final Runnable heartbeatRunnable = new Runnable() {
+        @Override public void run() {
+            if (!running) return;
+            sendHeartbeat();
+            heartbeatHandler.postDelayed(this, HEARTBEAT_MS);
+        }
+    };
+
+    @Override public void onCreate() { super.onCreate(); createNotificationChannel(); }
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-
-        tvStatus = findViewById(R.id.tvStatus);
-        tvBlocklist = findViewById(R.id.tvBlocklist);
-        tvMachine = findViewById(R.id.tvMachine);
-        tvRegisterStatus = findViewById(R.id.tvRegisterStatus);
-        btnSync = findViewById(R.id.btnSync);
-        btnRegister = findViewById(R.id.btnRegister);
-        btnCheck = findViewById(R.id.btnCheck);
-        btnVpn = findViewById(R.id.btnVpn);
-        btnStopVpn = findViewById(R.id.btnStopVpn);
-        progress = findViewById(R.id.progress);
-
-        vpnConsentLauncher = registerForActivityResult(
-                new ActivityResultContracts.StartActivityForResult(),
-                r -> {
-                    if (r.getResultCode() == RESULT_OK) startVpn();
-                });
-        notifPermLauncher = registerForActivityResult(
-                new ActivityResultContracts.RequestPermission(),
-                granted -> requestVpnPermission());
-        registerLauncher = registerForActivityResult(
-                new ActivityResultContracts.StartActivityForResult(),
-                r -> refreshMachineInfo());
-
-        btnSync.setOnClickListener(v -> syncBlocklist());
-        btnRegister.setOnClickListener(v ->
-                registerLauncher.launch(new Intent(this, RegisterActivity.class)));
-        btnCheck.setOnClickListener(v -> checkRegisterStatus());
-        btnVpn.setOnClickListener(v -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                    && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED) {
-                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
-            } else {
-                requestVpnPermission();
-            }
-        });
-        btnStopVpn.setOnClickListener(v -> stopVpn());
-
-        // Long press vào status bar để đổi base URL
-        tvStatus.setOnLongClickListener(v -> {
-            showEditBaseUrlDialog();
-            return true;
-        });
-
-        refreshMachineInfo();
-        refreshBlocklistInfo();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        refreshMachineInfo();
-        refreshVpnState();
-    }
-
-    private void refreshVpnState() {
-        boolean running = Prefs.isVpnRunning(this);
-        if (running) {
-            btnVpn.setVisibility(View.GONE);
-            btnStopVpn.setVisibility(View.VISIBLE);
-            tvStatus.setText("VPN đang chạy");
-        } else {
-            btnVpn.setVisibility(View.VISIBLE);
-            btnStopVpn.setVisibility(View.GONE);
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            EventQueue.enqueue(this, "VPN_OFF", "RED", null, null,
+                    "{\"via\":\"user_stop\"}");
+            stopVpn();
+            return START_NOT_STICKY;
         }
+        startVpn();
+        return START_STICKY;
     }
 
-    private void refreshMachineInfo() {
-        String machineCode = Prefs.getMachineCode(this);
-        String status = Prefs.getLastStatus(this);
-        if (machineCode == null || machineCode.isEmpty()) {
-            tvMachine.setText("Chưa đăng ký máy");
-            tvRegisterStatus.setText("");
-            btnCheck.setEnabled(false);
-        } else {
-            tvMachine.setText("Mã máy: " + machineCode);
-            tvRegisterStatus.setText("Trạng thái: " + (status == null ? "—" : status));
-            btnCheck.setEnabled(true);
-        }
+    @Override public void onRevoke() {
+        Log.w(TAG, "VPN revoked by system");
+        EventQueue.enqueue(this, "VPN_OFF", "RED", null, null,
+                "{\"via\":\"onRevoke\"}");
+        stopVpn();
+        super.onRevoke();
     }
 
-    private void refreshBlocklistInfo() {
-        int version = Prefs.getBlocklistVersion(this);
-        // Hiển thị tạm version + "..." trong lúc query
-        tvBlocklist.setText(getString(R.string.status_blocklist_format, version, 0));
-
-        new Thread(() -> {
-            int count = 0;
-            try {
-                count = AppDatabase.get(this).blocklistDao().count();
-            } catch (Exception e) {
-                android.util.Log.w("MainActivity", "count blocklist fail: " + e.getMessage());
-            }
-            final int finalCount = count;
-            runOnUiThread(() ->
-                    tvBlocklist.setText(getString(R.string.status_blocklist_format, version, finalCount))
-            );
-        }, "count-blocklist").start();
-    }
-
-    private void syncBlocklist() {
-        progress.setVisibility(View.VISIBLE);
-        btnSync.setEnabled(false);
-        tvStatus.setText("Đang tải blocklist...");
-        BlocklistSyncManager.sync(this, (ok, version, count, error) -> runOnUiThread(() -> {
-            progress.setVisibility(View.GONE);
-            btnSync.setEnabled(true);
-            if (ok) {
-                tvStatus.setText("✓ Đã tải blocklist");
-                // Dùng count có sẵn, không cần query lại DB
-                tvBlocklist.setText(getString(R.string.status_blocklist_format, version, count));
-                Toast.makeText(this, "Đã tải " + count + " domain (v" + version + ")",
-                        Toast.LENGTH_SHORT).show();
-            } else {
-                tvStatus.setText("✗ Lỗi tải blocklist: " + error);
-            }
-        }));
-    }
-
-    private void checkRegisterStatus() {
-        String machineCode = Prefs.getMachineCode(this);
-        if (machineCode == null) return;
-        progress.setVisibility(View.VISIBLE);
-        btnCheck.setEnabled(false);
-        try {
-            ApiClient.get(this).status(machineCode).enqueue(new Callback<RegisterResponse>() {
-                @Override
-                public void onResponse(Call<RegisterResponse> call, Response<RegisterResponse> res) {
-                    progress.setVisibility(View.GONE);
-                    btnCheck.setEnabled(true);
-                    if (!res.isSuccessful() || res.body() == null) {
-                        tvRegisterStatus.setText("Không kiểm tra được (HTTP " + res.code() + ")");
-                        return;
-                    }
-                    RegisterResponse b = res.body();
-                    Prefs.setLastStatus(MainActivity.this, b.status);
-                    tvRegisterStatus.setText("Trạng thái: " + b.status + " — " + b.message);
-                }
-
-                @Override
-                public void onFailure(Call<RegisterResponse> call, Throwable t) {
-                    progress.setVisibility(View.GONE);
-                    btnCheck.setEnabled(true);
-                    tvRegisterStatus.setText("Lỗi mạng: " + t.getMessage());
-                }
-            });
-        } catch (Exception e) {
-            progress.setVisibility(View.GONE);
-            btnCheck.setEnabled(true);
-            tvRegisterStatus.setText("Lỗi: " + e.getMessage());
-        }
-    }
-
-    private void requestVpnPermission() {
-        Intent intent = VpnService.prepare(this);
-        if (intent != null) vpnConsentLauncher.launch(intent);
-        else startVpn();
-    }
+    @Override public void onDestroy() { stopVpn(); super.onDestroy(); }
 
     private void startVpn() {
-        Intent i = new Intent(this, LocalVpnService.class);
-        i.setAction(LocalVpnService.ACTION_START);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
-        else startService(i);
-        vpnRunning = true;
-        btnVpn.setVisibility(View.GONE);
-        btnStopVpn.setVisibility(View.VISIBLE);
-        tvStatus.setText("VPN đang chạy");
+        if (running) return;
+        try {
+            Builder b = new Builder();
+            b.setSession("BaoVeQN");
+            b.addAddress(TUN_IP, 32);
+            b.addDnsServer(FAKE_DNS);
+            b.addRoute(FAKE_DNS, 32);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) b.setMetered(false);
+
+            tunFd = b.establish();
+            if (tunFd == null) {
+                Log.e(TAG, "establish() null");
+                Prefs.setVpnRunning(this, false);
+                stopSelf();
+                return;
+            }
+
+            running = true;
+            blockedCount.set(0); totalQueries.set(0);
+            Prefs.setVpnRunning(this, true);
+
+            Notification n = buildNotification();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, n,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTIFICATION_ID, n);
+            }
+
+            vpnThread = new Thread(this::vpnLoop, "vpn-loop");
+            vpnThread.start();
+
+            heartbeatHandler.postDelayed(heartbeatRunnable, HEARTBEAT_MS);
+            Log.i(TAG, "VPN started");
+        } catch (Exception e) {
+            Log.e(TAG, "startVpn fail", e);
+            Prefs.setVpnRunning(this, false);
+            stopSelf();
+        }
     }
 
     private void stopVpn() {
-        Intent i = new Intent(this, LocalVpnService.class);
-        i.setAction(LocalVpnService.ACTION_STOP);
-        startService(i);
-        vpnRunning = false;
-        btnVpn.setVisibility(View.VISIBLE);
-        btnStopVpn.setVisibility(View.GONE);
-        tvStatus.setText("VPN đã tắt");
+        running = false;
+        Prefs.setVpnRunning(this, false);
+        heartbeatHandler.removeCallbacks(heartbeatRunnable);
+        if (vpnThread != null) { vpnThread.interrupt(); vpnThread = null; }
+        try { if (tunFd != null) { tunFd.close(); tunFd = null; } } catch (Exception ignored) {}
+        try { stopForeground(STOP_FOREGROUND_REMOVE); } catch (Exception ignored) {}
+        stopSelf();
     }
 
-    private void showEditBaseUrlDialog() {
-        EditText et = new EditText(this);
-        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        et.setText(Prefs.getBaseUrl(this));
-        new AlertDialog.Builder(this)
-                .setTitle("Server API base URL")
-                .setMessage("Emulator: http://10.0.2.2:8080\nMáy thật: http://192.168.x.x:8080")
-                .setView(et)
-                .setPositiveButton("Lưu", (d, w) -> {
-                    Prefs.setBaseUrl(this, et.getText().toString());
-                    ApiClient.invalidate();
-                    Toast.makeText(this, "Đã cập nhật", Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("Hủy", null)
-                .show();
-    }
-}
-</file>
+    private void vpnLoop() {
+        FileInputStream in; FileOutputStream out;
+        try {
+            in = new FileInputStream(tunFd.getFileDescriptor());
+            out = new FileOutputStream(tunFd.getFileDescriptor());
+        } catch (Exception e) { Log.e(TAG, "open tun", e); return; }
 
-<file path="android/app/src/main/res/layout/activity_main.xml">
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@color/slate_50">
+        BlockedDomainDao dao = AppDatabase.get(this).blocklistDao();
+        byte[] buf = new byte[32768];
 
-    <com.google.android.material.appbar.MaterialToolbar
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:background="@color/emerald_600"
-        app:title="@string/main_title"
-        app:titleTextColor="@color/white"/>
+        while (running) {
+            try {
+                int len = in.read(buf);
+                if (len <= 0) continue;
 
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
+                IpPacket.Ipv4 ip = IpPacket.parseIpv4(buf, len);
+                if (ip == null) continue;
+                if (ip.protocol != 17) continue;
+                if (ip.payloadLength < 8) continue;
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="16dp">
+                int srcPort = ((buf[ip.payloadOffset] & 0xFF) << 8) | (buf[ip.payloadOffset + 1] & 0xFF);
+                int dstPort = ((buf[ip.payloadOffset + 2] & 0xFF) << 8) | (buf[ip.payloadOffset + 3] & 0xFF);
+                if (dstPort != 53) continue;
 
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardCornerRadius="12dp"
-                app:cardElevation="1dp">
+                int dnsOffset = ip.payloadOffset + 8;
+                int dnsLen = ip.payloadLength - 8;
+                byte[] dnsData = Arrays.copyOfRange(buf, dnsOffset, dnsOffset + dnsLen);
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
+                DnsPacket.Query q = DnsPacket.parse(dnsData, dnsLen);
+                if (q == null) continue;
 
-                    <TextView
-                        android:id="@+id/tvStatus"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Sẵn sàng"
-                        android:textColor="@color/slate_900"
-                        android:textSize="15sp"
-                        android:textStyle="bold"
-                        android:layout_marginBottom="8dp"/>
+                totalQueries.incrementAndGet();
 
-                    <TextView
-                        android:id="@+id/tvBlocklist"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/slate_700"
-                        android:layout_marginBottom="4dp"
-                        android:text="Blocklist: v0 — 0 domain"/>
+                long now = System.currentTimeMillis();
+                if (blocklistCache == null || now - lastBlocklistRefresh > 60_000) {
+                    try {
+                        blocklistCache = dao.getAllDomains();
+                        lastBlocklistRefresh = now;
+                    } catch (Exception e) {
+                        blocklistCache = Collections.emptyList();
+                    }
+                }
 
-                    <TextView
-                        android:id="@+id/tvMachine"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/slate_500"
-                        android:textSize="12sp"
-                        android:text="Chưa đăng ký máy"/>
+                boolean blocked = BlocklistFilter.isBlocked(q.domain, blocklistCache);
 
-                    <TextView
-                        android:id="@+id/tvRegisterStatus"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/slate_500"
-                        android:textSize="12sp"
-                        android:layout_marginTop="2dp"/>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
+                byte[] response;
+                if (blocked) {
+                    blockedCount.incrementAndGet();
+                    Log.i(TAG, "BLOCKED " + q.domain);
 
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardCornerRadius="12dp"
-                app:cardElevation="1dp">
+                    // Rule 2 phút
+                    Rule2Min.Result r = Rule2Min.get().onBlockedQuery(currentWindowKey());
+                    switch (r) {
+                        case BLOCKED_VISIT:
+                            EventQueue.enqueue(this, "BLOCKED_VISIT", "RECORD",
+                                    q.domain, null, "{}");
+                            break;
+                        case DELIBERATE_ACCESS:
+                            EventQueue.enqueue(this, "DELIBERATE_ACCESS", "RED",
+                                    q.domain, null, "{}");
+                            updateNotification();
+                            break;
+                        case NAIVE_REPEAT_3:
+                            EventQueue.enqueue(this, "NAIVE_REPEAT_3", "YELLOW",
+                                    q.domain, null, "{}");
+                            break;
+                        case NONE:
+                        default: break;
+                    }
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
+                    response = DnsPacket.nxdomain(q);
+                } else {
+                    response = forwardDns(dnsData, dnsLen);
+                    if (response == null) continue;
+                }
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Blocklist"
-                        android:textStyle="bold"
-                        android:layout_marginBottom="8dp"
-                        android:textColor="@color/slate_900"/>
-
-                    <FrameLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSync"
-                            android:layout_width="match_parent"
-                            android:layout_height="48dp"
-                            android:text="@string/btn_sync_blocklist"
-                            app:cornerRadius="10dp"
-                            app:backgroundTint="@color/emerald_600"/>
-                        <ProgressBar
-                            android:id="@+id/progress"
-                            android:layout_width="24dp"
-                            android:layout_height="24dp"
-                            android:layout_gravity="center"
-                            android:visibility="gone"/>
-                    </FrameLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardCornerRadius="12dp"
-                app:cardElevation="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Đăng ký &amp; kiểm tra"
-                        android:textStyle="bold"
-                        android:layout_marginBottom="8dp"
-                        android:textColor="@color/slate_900"/>
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRegister"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:text="@string/btn_register"
-                        android:layout_marginBottom="8dp"
-                        app:cornerRadius="10dp"
-                        app:backgroundTint="@color/emerald_600"/>
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnCheck"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:text="@string/btn_check_status"
-                        android:enabled="false"
-                        app:cornerRadius="10dp"/>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                app:cardCornerRadius="12dp"
-                app:cardElevation="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="VPN bảo vệ"
-                        android:textStyle="bold"
-                        android:layout_marginBottom="8dp"
-                        android:textColor="@color/slate_900"/>
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnVpn"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:text="@string/btn_vpn_on"
-                        app:cornerRadius="10dp"
-                        app:backgroundTint="@color/emerald_600"/>
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnStopVpn"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:text="@string/btn_vpn_off"
-                        android:visibility="gone"
-                        app:cornerRadius="10dp"
-                        app:backgroundTint="@color/red_600"/>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="Mẹo: giữ 3 giây vào dòng trạng thái để đổi server API"
-                android:textSize="11sp"
-                android:textColor="@color/slate_500"
-                android:gravity="center"/>
-        </LinearLayout>
-    </ScrollView>
-</LinearLayout>
-</file>
-
-<file path="android/app/src/main/AndroidManifest.xml">
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-
-    <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-
-    <application
-        android:allowBackup="true"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
-        android:networkSecurityConfig="@xml/network_security_config"
-        android:roundIcon="@mipmap/ic_launcher_round"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.PhanMemBaoVeQuanNhan">
-
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity>
-
-        <activity
-            android:name=".ui.RegisterActivity"
-            android:exported="false"
-            android:label="@string/register_title"
-            android:windowSoftInputMode="adjustResize"/>
-
-        <service
-            android:name=".vpn.LocalVpnService"
-            android:permission="android.permission.BIND_VPN_SERVICE"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <intent-filter>
-                <action android:name="android.net.VpnService"/>
-            </intent-filter>
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="vpn"/>
-        </service>
-    </application>
-</manifest>
-</file>
-
-<file path="android/app/build.gradle.kts">
-plugins {
-    alias(libs.plugins.android.application)
-}
-
-android {
-    namespace = "vn.quankhu.baove.app"
-    compileSdk = 36
-
-    defaultConfig {
-        applicationId = "vn.quankhu.baove.app"
-        minSdk = 28
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        // Đổi khi test máy thật: http://192.168.x.x:8080
-        buildConfigField("String", "API_BASE", "\"http://10.0.2.2:8080\"")
+                byte[] replyIp = IpPacket.buildIpv4Udp(
+                        ip.dstIp, ip.srcIp, 53, srcPort, response);
+                out.write(replyIp);
+            } catch (Exception e) {
+                if (!running) break;
+                Log.w(TAG, "loop err", e);
+            }
+        }
+        Log.i(TAG, "loop end. total=" + totalQueries.get() + " blocked=" + blockedCount.get());
     }
 
-    buildFeatures {
-        buildConfig = true
+    private String currentWindowKey() {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        int week = c.get(java.util.Calendar.WEEK_OF_YEAR);
+        int year = c.get(java.util.Calendar.YEAR);
+        return year + "-W" + week;
     }
 
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+    private byte[] forwardDns(byte[] query, int length) {
+        DatagramSocket sock = null;
+        try {
+            sock = new DatagramSocket();
+            protect(sock);
+            sock.setSoTimeout(3000);
+            InetAddress dns = InetAddress.getByName(UPSTREAM_DNS);
+            sock.send(new DatagramPacket(query, length, dns, 53));
+            byte[] rbuf = new byte[2048];
+            DatagramPacket resp = new DatagramPacket(rbuf, rbuf.length);
+            sock.receive(resp);
+            return Arrays.copyOf(rbuf, resp.getLength());
+        } catch (Exception e) { return null; }
+        finally { if (sock != null) sock.close(); }
+    }
+
+    private void sendHeartbeat() {
+        String machineCode = Prefs.getMachineCode(this);
+        String qrSig = Prefs.getQrSignature(this);
+        if (machineCode == null || qrSig == null) return;
+
+        EventQueue.flush(this);
+
+        HeartbeatRequest req = new HeartbeatRequest(
+                machineCode, qrSig,
+                DeviceInfo.battery(this),
+                DeviceInfo.network(this),
+                "1.0.0",
+                Prefs.getBlocklistVersion(this),
+                "ON",
+                AdminManager.isActive(this) ? "ON" : "OFF"
+        );
+        try {
+            ApiClient.get(this).postHeartbeat(req).enqueue(new Callback<HeartbeatResponse>() {
+                @Override public void onResponse(Call<HeartbeatResponse> call, Response<HeartbeatResponse> res) {
+                    Log.d(TAG, "heartbeat " + res.code());
+                }
+                @Override public void onFailure(Call<HeartbeatResponse> call, Throwable t) {
+                    Log.w(TAG, "heartbeat fail " + t.getMessage());
+                }
+            });
+        } catch (Exception ignored) {}
+    }
+
+    private void updateNotification() {
+        try {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) nm.notify(NOTIFICATION_ID, buildNotification());
+        } catch (Exception ignored) {}
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_ID, "Trạng thái bảo vệ VPN", NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("Hiển thị khi VPN đang bảo vệ điện thoại");
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) nm.createNotificationChannel(ch);
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+    private Notification buildNotification() {
+        Intent open = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("Bảo vệ quân nhân")
+                .setContentText("Đã chặn " + blockedCount.get() + " truy vấn")
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentIntent(pi)
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build();
     }
 }
+</file>
 
-dependencies {
-    implementation(libs.activity.ktx)
-    implementation(libs.appcompat)
-    implementation(libs.constraintlayout)
-    implementation(libs.material)
-    testImplementation(libs.junit)
-    androidTestImplementation(libs.espresso.core)
-    androidTestImplementation(libs.ext.junit)
+<file path="android/app/src/main/res/values/colors.xml">
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="emerald_600">#059669</color>
+    <color name="emerald_700">#047857</color>
+    <color name="slate_50">#F8FAFC</color>
+    <color name="slate_200">#E2E8F0</color>
+    <color name="slate_500">#64748B</color>
+    <color name="slate_700">#334155</color>
+    <color name="slate_900">#0F172A</color>
+    <color name="red_600">#DC2626</color>
+    <color name="amber_600">#D97706</color>
+</resources>
+</file>
 
-    // Network
-    implementation("com.squareup.retrofit2:retrofit:2.11.0")
-    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+<file path="android/app/src/main/res/values/strings.xml">
+<resources>
+    <string name="app_name">PhanMemBaoVeQuanNhan</string>
 
-    // Room
-    implementation("androidx.room:room-runtime:2.6.1")
-    annotationProcessor("androidx.room:room-compiler:2.6.1")
+    <string name="register_title">Đăng ký quân nhân</string>
+    <string name="main_title">Bảo vệ quân nhân</string>
 
-    // WorkManager (giữ cho Phase D)
-    implementation("androidx.work:work-runtime:2.9.1")
-}
+    <string name="btn_sync_blocklist">Tải blocklist</string>
+    <string name="btn_register">Đăng ký</string>
+    <string name="btn_check_status">Kiểm tra trạng thái</string>
+    <string name="btn_vpn_on">Bật VPN</string>
+    <string name="btn_vpn_off">Tắt VPN</string>
+    <string name="btn_submit_register">Gửi đăng ký</string>
+    <string name="btn_cancel">Hủy</string>
+    <string name="btn_copy">Sao chép</string>
+    <string name="btn_ok">OK</string>
+
+    <string name="status_no_register">Chưa đăng ký</string>
+    <string name="status_blocklist_format">Blocklist: v%1$d — %2$d domain</string>
+</resources>
 </file>
 
 <file path="android/gradle/wrapper/gradle-wrapper.properties">
@@ -8031,6 +9299,626 @@ desktop.ini
 Xem `docs/HUONG-DAN-TRIEN-KHAI.md`
 </file>
 
+<file path="android/app/src/main/java/vn/quankhu/baove/app/MainActivity.java">
+package vn.quankhu.baove.app;
+
+import android.Manifest;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.VpnService;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+
+import java.util.concurrent.Executors;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import vn.quankhu.baove.app.admin.AdminManager;
+import vn.quankhu.baove.app.admin.DeviceAdminReceiverEx;
+import vn.quankhu.baove.app.api.ApiClient;
+import vn.quankhu.baove.app.api.dto.RegisterResponse;
+import vn.quankhu.baove.app.data.AppDatabase;
+import vn.quankhu.baove.app.data.BlocklistSyncManager;
+import vn.quankhu.baove.app.ui.RegisterActivity;
+import vn.quankhu.baove.app.util.Prefs;
+import vn.quankhu.baove.app.vpn.LocalVpnService;
+
+public class MainActivity extends AppCompatActivity {
+
+    private TextView tvStatus, tvBlocklist, tvMachine, tvRegisterStatus;
+    private Button btnSync, btnRegister, btnCheck, btnVpn, btnStopVpn, btnAdmin;
+    private ProgressBar progress;
+
+    private boolean vpnRunning = false;
+
+    private ActivityResultLauncher<Intent> vpnConsentLauncher;
+    private ActivityResultLauncher<String> notifPermLauncher;
+    private ActivityResultLauncher<Intent> registerLauncher;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        tvStatus = findViewById(R.id.tvStatus);
+        tvBlocklist = findViewById(R.id.tvBlocklist);
+        tvMachine = findViewById(R.id.tvMachine);
+        tvRegisterStatus = findViewById(R.id.tvRegisterStatus);
+        btnSync = findViewById(R.id.btnSync);
+        btnRegister = findViewById(R.id.btnRegister);
+        btnCheck = findViewById(R.id.btnCheck);
+        btnVpn = findViewById(R.id.btnVpn);
+        btnStopVpn = findViewById(R.id.btnStopVpn);
+        progress = findViewById(R.id.progress);
+
+        vpnConsentLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                r -> {
+                    if (r.getResultCode() == RESULT_OK) startVpn();
+                });
+        notifPermLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestPermission(),
+                granted -> requestVpnPermission());
+        registerLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                r -> refreshMachineInfo());
+
+        btnSync.setOnClickListener(v -> syncBlocklist());
+        btnRegister.setOnClickListener(v ->
+                registerLauncher.launch(new Intent(this, RegisterActivity.class)));
+        btnCheck.setOnClickListener(v -> checkRegisterStatus());
+        btnVpn.setOnClickListener(v -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            } else {
+                requestVpnPermission();
+            }
+        });
+        btnStopVpn.setOnClickListener(v -> stopVpn());
+
+        // Long press vào status bar để đổi base URL
+        tvStatus.setOnLongClickListener(v -> {
+            showEditBaseUrlDialog();
+            return true;
+        });
+
+        refreshMachineInfo();
+        refreshBlocklistInfo();
+
+        btnAdmin = findViewById(R.id.btnAdmin);
+        btnAdmin.setOnClickListener(v -> {
+            ComponentName cn = new ComponentName(this, DeviceAdminReceiverEx.class);
+            Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
+            i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, cn);
+            i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "Cho phép app phát hiện hành vi gỡ cài đặt trái phép.");
+            startActivity(i);
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshMachineInfo();
+        refreshVpnState();
+        if (AdminManager.isActive(this)) {
+            btnAdmin.setText("Quản trị thiết bị: ĐÃ BẬT");
+            btnAdmin.setEnabled(false);
+        } else {
+            btnAdmin.setText("Cấp quyền quản trị");
+            btnAdmin.setEnabled(true);
+        }
+    }
+
+    private void refreshVpnState() {
+        boolean running = Prefs.isVpnRunning(this);
+        if (running) {
+            btnVpn.setVisibility(View.GONE);
+            btnStopVpn.setVisibility(View.VISIBLE);
+            tvStatus.setText("VPN đang chạy");
+        } else {
+            btnVpn.setVisibility(View.VISIBLE);
+            btnStopVpn.setVisibility(View.GONE);
+        }
+    }
+
+    private void refreshMachineInfo() {
+        String machineCode = Prefs.getMachineCode(this);
+        String status = Prefs.getLastStatus(this);
+        if (machineCode == null || machineCode.isEmpty()) {
+            tvMachine.setText("Chưa đăng ký máy");
+            tvRegisterStatus.setText("");
+            btnCheck.setEnabled(false);
+        } else {
+            tvMachine.setText("Mã máy: " + machineCode);
+            tvRegisterStatus.setText("Trạng thái: " + (status == null ? "—" : status));
+            btnCheck.setEnabled(true);
+        }
+    }
+
+    private void refreshBlocklistInfo() {
+        int version = Prefs.getBlocklistVersion(this);
+        tvBlocklist.setText(getString(R.string.status_blocklist_format, version, 0));
+
+        new Thread(() -> {
+            int count = 0;
+            try { count = AppDatabase.get(this).blocklistDao().count(); }
+            catch (Exception e) { android.util.Log.w("MainActivity", "count: " + e.getMessage()); }
+            final int c = count;
+            runOnUiThread(() ->
+                    tvBlocklist.setText(getString(R.string.status_blocklist_format, version, c)));
+        }, "count-bl").start();
+    }
+
+    private void syncBlocklist() {
+        progress.setVisibility(View.VISIBLE);
+        btnSync.setEnabled(false);
+        tvStatus.setText("Đang tải blocklist...");
+        BlocklistSyncManager.sync(this, (ok, version, count, error) -> runOnUiThread(() -> {
+            progress.setVisibility(View.GONE);
+            btnSync.setEnabled(true);
+            if (ok) {
+                tvStatus.setText("✓ Đã tải blocklist");
+                // Dùng count có sẵn, không cần query lại DB
+                tvBlocklist.setText(getString(R.string.status_blocklist_format, version, count));
+                Toast.makeText(this, "Đã tải " + count + " domain (v" + version + ")",
+                        Toast.LENGTH_SHORT).show();
+            } else {
+                tvStatus.setText("✗ Lỗi tải blocklist: " + error);
+            }
+        }));
+    }
+
+    private void checkRegisterStatus() {
+        String machineCode = Prefs.getMachineCode(this);
+        if (machineCode == null) return;
+        progress.setVisibility(View.VISIBLE);
+        btnCheck.setEnabled(false);
+        try {
+            ApiClient.get(this).status(machineCode).enqueue(new Callback<RegisterResponse>() {
+                @Override
+                public void onResponse(Call<RegisterResponse> call, Response<RegisterResponse> res) {
+                    progress.setVisibility(View.GONE);
+                    btnCheck.setEnabled(true);
+                    if (!res.isSuccessful() || res.body() == null) {
+                        tvRegisterStatus.setText("Không kiểm tra được (HTTP " + res.code() + ")");
+                        return;
+                    }
+                    RegisterResponse b = res.body();
+                    Prefs.setLastStatus(MainActivity.this, b.status);
+                    tvRegisterStatus.setText("Trạng thái: " + b.status + " — " + b.message);
+                }
+
+                @Override
+                public void onFailure(Call<RegisterResponse> call, Throwable t) {
+                    progress.setVisibility(View.GONE);
+                    btnCheck.setEnabled(true);
+                    tvRegisterStatus.setText("Lỗi mạng: " + t.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            progress.setVisibility(View.GONE);
+            btnCheck.setEnabled(true);
+            tvRegisterStatus.setText("Lỗi: " + e.getMessage());
+        }
+    }
+
+    private void requestVpnPermission() {
+        Intent intent = VpnService.prepare(this);
+        if (intent != null) vpnConsentLauncher.launch(intent);
+        else startVpn();
+    }
+
+    private void startVpn() {
+        Intent i = new Intent(this, LocalVpnService.class);
+        i.setAction(LocalVpnService.ACTION_START);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
+        else startService(i);
+        vpnRunning = true;
+        btnVpn.setVisibility(View.GONE);
+        btnStopVpn.setVisibility(View.VISIBLE);
+        tvStatus.setText("VPN đang chạy");
+    }
+
+    private void stopVpn() {
+        Intent i = new Intent(this, LocalVpnService.class);
+        i.setAction(LocalVpnService.ACTION_STOP);
+        startService(i);
+        vpnRunning = false;
+        btnVpn.setVisibility(View.VISIBLE);
+        btnStopVpn.setVisibility(View.GONE);
+        tvStatus.setText("VPN đã tắt");
+    }
+
+    private void showEditBaseUrlDialog() {
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        et.setText(Prefs.getBaseUrl(this));
+        new AlertDialog.Builder(this)
+                .setTitle("Server API base URL")
+                .setMessage("Emulator: http://10.0.2.2:8080\nMáy thật: http://192.168.x.x:8080")
+                .setView(et)
+                .setPositiveButton("Lưu", (d, w) -> {
+                    Prefs.setBaseUrl(this, et.getText().toString());
+                    ApiClient.invalidate();
+                    Toast.makeText(this, "Đã cập nhật", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+}
+</file>
+
+<file path="android/app/src/main/res/layout/activity_main.xml">
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/slate_50">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:background="@color/emerald_600"
+        app:title="@string/main_title"
+        app:titleTextColor="@color/white"/>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:id="@+id/tvStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Sẵn sàng"
+                        android:textColor="@color/slate_900"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp"/>
+
+                    <TextView
+                        android:id="@+id/tvBlocklist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/slate_700"
+                        android:layout_marginBottom="4dp"
+                        android:text="Blocklist: v0 — 0 domain"/>
+
+                    <TextView
+                        android:id="@+id/tvMachine"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/slate_500"
+                        android:textSize="12sp"
+                        android:text="Chưa đăng ký máy"/>
+
+                    <TextView
+                        android:id="@+id/tvRegisterStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/slate_500"
+                        android:textSize="12sp"
+                        android:layout_marginTop="2dp"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Blocklist"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp"
+                        android:textColor="@color/slate_900"/>
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content">
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSync"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:text="@string/btn_sync_blocklist"
+                            app:cornerRadius="10dp"
+                            app:backgroundTint="@color/emerald_600"/>
+                        <ProgressBar
+                            android:id="@+id/progress"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:layout_gravity="center"
+                            android:visibility="gone"/>
+                    </FrameLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Đăng ký &amp; kiểm tra"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp"
+                        android:textColor="@color/slate_900"/>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRegister"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="@string/btn_register"
+                        android:layout_marginBottom="8dp"
+                        app:cornerRadius="10dp"
+                        app:backgroundTint="@color/emerald_600"/>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCheck"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="@string/btn_check_status"
+                        android:enabled="false"
+                        app:cornerRadius="10dp"/>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAdmin"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="Cấp quyền quản trị"
+                        app:cornerRadius="10dp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="VPN bảo vệ"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp"
+                        android:textColor="@color/slate_900"/>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnVpn"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="@string/btn_vpn_on"
+                        app:cornerRadius="10dp"
+                        app:backgroundTint="@color/emerald_600"/>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnStopVpn"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="@string/btn_vpn_off"
+                        android:visibility="gone"
+                        app:cornerRadius="10dp"
+                        app:backgroundTint="@color/red_600"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="Mẹo: giữ 3 giây vào dòng trạng thái để đổi server API"
+                android:textSize="11sp"
+                android:textColor="@color/slate_500"
+                android:gravity="center"/>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>
+</file>
+
+<file path="android/app/src/main/AndroidManifest.xml">
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+
+    <application
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.PhanMemBaoVeQuanNhan">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ui.RegisterActivity"
+            android:exported="false"
+            android:label="@string/register_title"
+            android:windowSoftInputMode="adjustResize"/>
+
+        <service
+            android:name=".vpn.LocalVpnService"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <intent-filter>
+                <action android:name="android.net.VpnService"/>
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="vpn"/>
+        </service>
+        <receiver
+            android:name=".admin.DeviceAdminReceiverEx"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:exported="true">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.DEVICE_ADMIN_DISABLE_REQUESTED" />
+                <action android:name="android.app.action.DEVICE_ADMIN_DISABLED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
+</file>
+
+<file path="android/app/build.gradle.kts">
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+android {
+    namespace = "vn.quankhu.baove.app"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "vn.quankhu.baove.app"
+        minSdk = 28
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Đổi khi test máy thật: http://192.168.x.x:8080
+        buildConfigField("String", "API_BASE", "\"http://10.0.2.2:8080\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation(libs.activity.ktx)
+    implementation(libs.appcompat)
+    implementation(libs.constraintlayout)
+    implementation(libs.material)
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.espresso.core)
+    androidTestImplementation(libs.ext.junit)
+
+    // Network
+    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+
+    // Room
+    implementation("androidx.room:room-runtime:2.6.1")
+    annotationProcessor("androidx.room:room-compiler:2.6.1")
+
+    // WorkManager (giữ cho Phase D)
+    implementation("androidx.work:work-runtime:2.9.1")
+}
+</file>
+
 <file path="backend/src/main/resources/application.yml">
 server:
   port: 8080
@@ -8140,7 +10028,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
-            .cors(cors -> cors.configurationSource(corsConfigurationSource()))   // ⬅️ BẮT BUỘC
+            .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
@@ -8160,7 +10048,7 @@ public class SecurityConfig {
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/admin/**")).hasRole("QT")
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/cb2/**")).hasAnyRole("CB2", "QT")
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/cb1/**")).hasAnyRole("CB1", "CB2", "QT")
-
+                .requestMatchers(AntPathRequestMatcher.antMatcher("/ws/**")).permitAll()
                 .anyRequest().authenticated()
             )
             .addFilterBefore(jwtAuthFiler, UsernamePasswordAuthenticationFilter.class)

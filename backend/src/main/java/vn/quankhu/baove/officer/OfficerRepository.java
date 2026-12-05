@@ -6,4 +6,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface OfficerRepository extends JpaRepository<Officer, Long>{
     Optional<Officer> findByUsername(String username);
+    Optional<Officer> findFirstByRoleAndUnitId(vn.quankhu.baove.officer.UserRole role, Long unitId);
 }

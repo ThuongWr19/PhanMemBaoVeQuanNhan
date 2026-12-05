@@ -6,11 +6,15 @@ import androidx.room.Database;
 import androidx.room.Room;
 import androidx.room.RoomDatabase;
 
-@Database(entities = { BlockedDomain.class }, version = 1, exportSchema = false)
+@Database(
+        entities = { BlockedDomain.class, EventEntity.class },
+        version = 2,
+        exportSchema = false)
 public abstract class AppDatabase extends RoomDatabase {
     private static volatile AppDatabase instance;
 
     public abstract BlockedDomainDao blocklistDao();
+    public abstract EventDao eventDao();
 
     public static AppDatabase get(Context ctx) {
         if (instance == null) {

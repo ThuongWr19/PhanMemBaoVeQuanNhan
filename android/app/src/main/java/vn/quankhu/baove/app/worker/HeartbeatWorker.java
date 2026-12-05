@@ -1,0 +1,70 @@
+package vn.quankhu.baove.app.worker;
+
+import android.content.Context;
+import android.util.Log;
+
+import androidx.annotation.NonNull;
+import androidx.work.Worker;
+import androidx.work.WorkerParameters;
+
+import retrofit2.Call;
+import retrofit2.Callback;
+import retrofit2.Response;
+import vn.quankhu.baove.app.admin.AdminManager;
+import vn.quankhu.baove.app.api.ApiClient;
+import vn.quankhu.baove.app.api.dto.HeartbeatRequest;
+import vn.quankhu.baove.app.api.dto.HeartbeatResponse;
+import vn.quankhu.baove.app.data.EventQueue;
+import vn.quankhu.baove.app.util.DeviceInfo;
+import vn.quankhu.baove.app.util.Prefs;
+
+public class HeartbeatWorker extends Worker {
+    private static final String TAG = "HeartbeatWorker";
+
+    public HeartbeatWorker(@NonNull Context ctx, @NonNull WorkerParameters p) {
+        super(ctx, p);
+    }
+
+    @NonNull
+    @Override
+    public Result doWork() {
+        Context ctx = getApplicationContext();
+        String machineCode = Prefs.getMachineCode(ctx);
+        String qrSig = Prefs.getQrSignature(ctx);
+        if (machineCode == null || qrSig == null) {
+            return Result.success();
+        }
+
+        // Thử đẩy events tồn trước
+        EventQueue.flush(ctx);
+
+        HeartbeatRequest req = new HeartbeatRequest(
+                machineCode, qrSig,
+                DeviceInfo.battery(ctx),
+                DeviceInfo.network(ctx),
+                "1.0.0",
+                Prefs.getBlocklistVersion(ctx),
+                Prefs.isVpnRunning(ctx) ? "ON" : "OFF",
+                AdminManager.isActive(ctx) ? "ON" : "OFF"
+        );
+
+        try {
+            ApiClient.get(ctx).postHeartbeat(req).enqueue(new Callback<HeartbeatResponse>() {
+                @Override
+                public void onResponse(Call<HeartbeatResponse> call, Response<HeartbeatResponse> res) {
+                    if (!res.isSuccessful()) {
+                        Log.w(TAG, "heartbeat HTTP " + res.code());
+                    }
+                }
+
+                @Override
+                public void onFailure(Call<HeartbeatResponse> call, Throwable t) {
+                    Log.w(TAG, "heartbeat fail " + t.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            Log.e(TAG, "heartbeat crash", e);
+        }
+        return Result.success();
+    }
+}
