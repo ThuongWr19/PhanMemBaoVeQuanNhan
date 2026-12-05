@@ -1,4 +1,3 @@
-@'
 # Phần mềm bảo vệ điện thoại quân nhân
 
 ## Cấu trúc
@@ -11,4 +10,3 @@
 
 ## Hướng dẫn
 Xem `docs/HUONG-DAN-TRIEN-KHAI.md`
-'@ | Out-File -Encoding utf8 README.md
