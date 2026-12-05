@@ -189,7 +189,6 @@ backend/
                 UnitLevel.java
                 UnitRepository.java
               BackendApplication.java
-              CorsConfig.java
               HealthController.java
               SecurityConfig.java
       resources/
@@ -211,17 +210,25 @@ scripts/
   test-cb1-blocklist.ps1
   test-cb1-get-proposals.ps1
   test-cb1-propose.ps1
+  test-cors.ps1
   test-public-blocklist.ps1
+  test-reg.ps1
   test-registration.ps1
 web-admin/
-  public/
-    favicon.svg
-    icons.svg
   src/
-    assets/
-      hero.png
-      react.svg
-      vite.svg
+    api/
+      auth.ts
+      blocklist.ts
+      client.ts
+      registration.ts
+    components/
+      AppLayout.tsx
+    pages/
+      BlocklistPage.tsx
+      Login.tsx
+      RegistrationList.tsx
+    store/
+      authStore.ts
     App.tsx
     main.tsx
   .env.development
@@ -243,509 +250,512 @@ README.md
 <files>
 This section contains the contents of the repository's files.
 
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/dto/BlocklistResponse.java">
-package vn.quankhu.baove.blocklist.dto;
+<file path="scripts/test-cors.ps1">
+$headers = @{
+    "Origin" = "http://localhost"
+    "Access-Control-Request-Method" = "POST"
+    "Access-Control-Request-Headers" = "content-type"
+}
+$r = Invoke-WebRequest -Uri "http://localhost:8080/api/auth/login" -Method Options -Headers $headers -UseBasicParsing
+$r.StatusCode
+$r.Headers["Access-Control-Allow-Origin"]
+$r.Headers["Access-Control-Allow-Methods"]
+</file>
 
-import java.util.List;
+<file path="scripts/test-reg.ps1">
+# Tạo đơn đăng ký mới từ API (giả lập Android)
+$body = @{
+    fullName="Le Test"
+    serviceNumber="QN002"
+    birthDate="2001-03-20"
+    unitId=4
+    deviceBrand="Xiaomi"
+    deviceModel="Redmi Note 12"
+} | ConvertTo-Json
+$r = Invoke-RestMethod "http://localhost:8080/api/public/registrations" -Method Post `
+    -ContentType "application/json" -Body $body
+Write-Host "Tạo đơn id=$($r.registrationId), status=$($r.status)"
+</file>
 
-public record BlocklistResponse(int version, List<DomainItem> domains) {
-    public record DomainItem(String domain, String category) {}
+<file path="web-admin/src/api/auth.ts">
+import { api } from './client'
+
+export interface LoginRequest { username: string; password: string }
+export interface LoginResponse {
+  sessionToken: string
+  otpRequired: boolean
+  otpExpiresInSeconds: number
+  devOtpCode: string | null
+}
+export interface OtpVerifyResponse {
+  accessToken: string
+  tokenType: string
+  expiresInSeconds: number
+  role: string
+  fullName: string
+  mustChangePassword: boolean
+}
+export interface MeResponse {
+  id: number
+  username: string
+  fullName: string
+  rank: string | null
+  position: string | null
+  role: string
+  unitId: number | null
+}
+
+export const authApi = {
+  login: (body: LoginRequest) => api.post<LoginResponse>('/api/auth/login', body).then(r => r.data),
+  verifyOtp: (sessionToken: string, otp: string) =>
+    api.post<OtpVerifyResponse>('/api/auth/otp', { sessionToken, otp }).then(r => r.data),
+  me: () => api.get<MeResponse>('/api/auth/me').then(r => r.data),
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/dto/ProposalListItem.java">
-package vn.quankhu.baove.blocklist.dto;
+<file path="web-admin/src/api/blocklist.ts">
+import { api } from './client'
 
-import java.time.Instant;
+export interface Proposal {
+  id: number
+  domain: string
+  category: string
+  status: string
+  proposedBy: number | null
+  proposedNote: string | null
+  versionAdded: number | null
+  createdAt: string
+}
 
-public record ProposalListItem(
-        Long id,
-        String domain,
-        String category,
-        String status,
-        Long proposedBy,
-        String proposedNote,
-        Integer versionAdded,
-        Instant createdAt
-) {}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/dto/ProposeDomainRequest.java">
-package vn.quankhu.baove.blocklist.dto;
-
-public record ProposeDomainRequest(String domain, String category, String note) {}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/AdminBlocklistController.java">
-package vn.quankhu.baove.blocklist;
-
-import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.*;
-import vn.quankhu.baove.blocklist.dto.ProposalListItem;
-
-import java.util.List;
-
-@RestController
-@RequestMapping("/api/admin/blocklist")
-public class AdminBlocklistController {
-
-    private final BlocklistService service;
-
-    public AdminBlocklistController(BlocklistService service) {
-        this.service = service;
-    }
-
-    @GetMapping("/proposals")
-    public List<ProposalListItem> proposals(
-            @RequestParam(value = "status", required = false) String status) {
-        return service.listProposals(status);
-    }
-
-    @PostMapping("/{id}/approve")
-    public ProposalListItem approve(@PathVariable("id") Long id, Authentication auth) {
-        Long adminId = Long.parseLong(auth.getName());
-        return service.approve(id, adminId);
-    }
-
-    @PostMapping("/{id}/reject")
-    public ProposalListItem reject(@PathVariable("id") Long id, Authentication auth) {
-        Long adminId = Long.parseLong(auth.getName());
-        return service.reject(id, adminId);
-    }
+export const blocklistApi = {
+  proposals: (status?: string) =>
+    api.get<Proposal[]>('/api/admin/blocklist/proposals', { params: { status } }).then(r => r.data),
+  approve: (id: number) =>
+    api.post<Proposal>(`/api/admin/blocklist/${id}/approve`).then(r => r.data),
+  reject: (id: number) =>
+    api.post<Proposal>(`/api/admin/blocklist/${id}/reject`).then(r => r.data),
+  publicList: () => api.get<{ version: number; domains: { domain: string; category: string }[] }>('/api/public/blocklist').then(r => r.data),
+  propose: (domain: string, category: string, note: string) =>
+    api.post<Proposal>('/api/cb1/blocklist/propose', { domain, category, note }).then(r => r.data),
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockCategory.java">
-package vn.quankhu.baove.blocklist;
+<file path="web-admin/src/api/client.ts">
+import axios from "axios";
 
-public enum BlockCategory {
-    GAMBLING, BETTING, SCAM, DRUG
+const API = import.meta.env.VITE_API_BASE || ''
+
+export const api = axios.create({ baseURL: API })
+
+api.interceptors.request.use((config) => {
+    const jwt = localStorage.getItem('jwt')
+    if(jwt) config.headers.Authorization = `Bearer ${jwt}`
+    return config
+})
+
+api.interceptors.response.use(
+  (r) => r,
+  (err) => {
+    const status = err.response?.status
+    if (status === 401) {
+      localStorage.removeItem('jwt')
+      localStorage.removeItem('user')
+      if (window.location.pathname !== '/login') window.location.href = '/login'
+    }
+    return Promise.reject(err)
+  }
+)
+</file>
+
+<file path="web-admin/src/api/registration.ts">
+import { api } from './client'
+
+export interface RegistrationItem {
+  id: number
+  soldierName: string
+  serviceNumber: string
+  unitName: string
+  deviceModel: string
+  status: string
+  rosterMatch: boolean
+  createdAt: string
+  photoUrl: string | null
+}
+
+export const registrationApi = {
+  list: (status?: string) =>
+    api.get<RegistrationItem[]>('/api/cb1/registrations', { params: { status } }).then(r => r.data),
+  approve: (id: number) =>
+    api.post<RegistrationItem>(`/api/cb1/registrations/${id}/approve`).then(r => r.data),
+  reject: (id: number, reason: string) =>
+    api.post<RegistrationItem>(`/api/cb1/registrations/${id}/reject`, { reason }).then(r => r.data),
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockDomain.java">
-package vn.quankhu.baove.blocklist;
+<file path="web-admin/src/components/AppLayout.tsx">
+import { Layout, Menu, Button, Space, Typography } from 'antd'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useAuthStore } from '../store/authStore'
 
-import jakarta.persistence.*;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
+const { Header, Content, Sider } = Layout
 
-import java.time.Instant;
+export default function AppLayout() {
+  const nav = useNavigate()
+  const loc = useLocation()
+  const { user, logout } = useAuthStore()
 
-@Entity
-@Table(name = "block_domains")
-public class BlockDomain {
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+  const items = [
+    { key: '/registrations', label: <Link to="/registrations">Duyệt đăng ký</Link> },
+    { key: '/blocklist', label: <Link to="/blocklist">Duyệt blocklist</Link> },
+  ]
 
-    @Column(nullable = false, length = 255)
-    private String domain;
-
-    @Enumerated(EnumType.STRING)
-    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
-    @Column(nullable = false, columnDefinition = "block_category")
-    private BlockCategory category;
-
-    @Enumerated(EnumType.STRING)
-    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
-    @Column(nullable = false, columnDefinition = "block_status")
-    private BlockStatus status = BlockStatus.PENDING;
-
-    @Column(name = "proposed_by")
-    private Long proposedBy;
-
-    @Column(name = "proposed_note", length = 500)
-    private String proposedNote;
-
-    @Column(name = "approved_by")
-    private Long approvedBy;
-
-    @Column(name = "approved_at")
-    private Instant approvedAt;
-
-    @Column(name = "version_added")
-    private Integer versionAdded;
-
-    @Column(name = "created_at", insertable = false, updatable = false)
-    private Instant createdAt;
-
-    @Column(name = "updated_at", insertable = false, updatable = false)
-    private Instant updatedAt;
-
-    // getters
-    public Long getId() { return id; }
-    public String getDomain() { return domain; }
-    public BlockCategory getCategory() { return category; }
-    public BlockStatus getStatus() { return status; }
-    public Long getProposedBy() { return proposedBy; }
-    public String getProposedNote() { return proposedNote; }
-    public Long getApprovedBy() { return approvedBy; }
-    public Instant getApprovedAt() { return approvedAt; }
-    public Integer getVersionAdded() { return versionAdded; }
-    public Instant getCreatedAt() { return createdAt; }
-
-    // setters
-    public void setDomain(String domain) { this.domain = domain; }
-    public void setCategory(BlockCategory category) { this.category = category; }
-    public void setStatus(BlockStatus status) { this.status = status; }
-    public void setProposedBy(Long proposedBy) { this.proposedBy = proposedBy; }
-    public void setProposedNote(String proposedNote) { this.proposedNote = proposedNote; }
-    public void setApprovedBy(Long approvedBy) { this.approvedBy = approvedBy; }
-    public void setApprovedAt(Instant approvedAt) { this.approvedAt = approvedAt; }
-    public void setVersionAdded(Integer versionAdded) { this.versionAdded = versionAdded; }
+  return (
+    <Layout style={{ minHeight: '100vh' }}>
+      <Sider theme="dark">
+        <div style={{ color: 'white', padding: 20, fontWeight: 600 }}>QUÂN NHÂN</div>
+        <Menu theme="dark" mode="inline" selectedKeys={[loc.pathname]} items={items} />
+      </Sider>
+      <Layout>
+        <Header style={{ background: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Typography.Text strong>
+            {user?.fullName} — {user?.role} {user?.unitId ? `(ĐV ${user.unitId})` : ''}
+          </Typography.Text>
+          <Space>
+            <Button onClick={() => { logout(); nav('/login') }}>Đăng xuất</Button>
+          </Space>
+        </Header>
+        <Content style={{ margin: 16 }}><Outlet /></Content>
+      </Layout>
+    </Layout>
+  )
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockDomainRepository.java">
-package vn.quankhu.baove.blocklist;
+<file path="web-admin/src/pages/BlocklistPage.tsx">
+import { useEffect, useState } from 'react'
+import { Button, Card, Form, Input, message, Segmented, Space, Table, Tag } from 'antd'
+import { blocklistApi, type Proposal } from '../api/blocklist'
 
-import org.springframework.data.jpa.repository.JpaRepository;
-import java.util.List;
-import java.util.Optional;
+export default function BlocklistPage() {
+  const [items, setItems] = useState<Proposal[]>([])
+  const [status, setStatus] = useState('PENDING')
+  const [loading, setLoading] = useState(false)
+  const [form] = Form.useForm()
 
-public interface BlockDomainRepository extends JpaRepository<BlockDomain, Long> {
-    Optional<BlockDomain> findByDomainIgnoreCase(String domain);
-    List<BlockDomain> findByStatusOrderByCreatedAtDesc(BlockStatus status);
-    List<BlockDomain> findByStatusOrderByDomainAsc(BlockStatus status);
+  const load = async (s: string) => {
+    setLoading(true)
+    try { setItems(await blocklistApi.proposals(s)) }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
+    finally { setLoading(false) }
+  }
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { load(status) }, [status])
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const onPropose = async (v: any) => {
+    try {
+      await blocklistApi.propose(v.domain, v.category, v.note || '')
+      message.success('Đã đề xuất')
+      form.resetFields()
+      load('PENDING')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
+  }
+
+  const onApprove = async (id: number) => {
+    try { const r = await blocklistApi.approve(id); message.success('Đã duyệt, version ' + r.versionAdded); load(status) }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
+  }
+
+  const onReject = async (id: number) => {
+    try { await blocklistApi.reject(id); message.success('Đã từ chối'); load(status) }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
+  }
+
+  return (
+    <>
+      <Card title="Đề xuất domain mới" style={{ marginBottom: 16 }}>
+        <Form form={form} layout="inline" onFinish={onPropose}>
+          <Form.Item name="domain" rules={[{ required: true }]}><Input placeholder="domain.com" /></Form.Item>
+          <Form.Item name="category" rules={[{ required: true }]}>
+            <Input placeholder="GAMBLING / BETTING / SCAM / DRUG" />
+          </Form.Item>
+          <Form.Item name="note"><Input placeholder="Ghi chú" /></Form.Item>
+          <Button type="primary" htmlType="submit">Đề xuất</Button>
+        </Form>
+      </Card>
+
+      <Card title="Duyệt blocklist" extra={
+        <Segmented value={status} onChange={(v) => setStatus(v as string)}
+          options={[{ label: 'Chờ duyệt', value: 'PENDING' }, { label: 'Đã duyệt', value: 'ACTIVE' }, { label: 'Từ chối', value: 'REJECTED' }]} />
+      }>
+        <Table<Proposal> rowKey="id" loading={loading} dataSource={items}
+          columns={[
+            { title: 'ID', dataIndex: 'id', width: 60 },
+            { title: 'Domain', dataIndex: 'domain' },
+            { title: 'Nhóm', dataIndex: 'category', render: (c) => <Tag>{c}</Tag> },
+            { title: 'Trạng thái', dataIndex: 'status', render: (s) => <Tag color={s === 'ACTIVE' ? 'green' : s === 'REJECTED' ? 'red' : 'blue'}>{s}</Tag> },
+            { title: 'Version', dataIndex: 'versionAdded', render: (v) => v ?? '—' },
+            {
+              title: 'Hành động',
+              render: (_, r) => r.status !== 'PENDING' ? '—' : (
+                <Space>
+                  <Button type="primary" size="small" onClick={() => onApprove(r.id)}>Duyệt</Button>
+                  <Button danger size="small" onClick={() => onReject(r.id)}>Từ chối</Button>
+                </Space>
+              )
+            }
+          ]} />
+      </Card>
+    </>
+  )
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlocklistService.java">
-package vn.quankhu.baove.blocklist;
+<file path="web-admin/src/pages/Login.tsx">
+import { useState } from 'react'
+import { Button, Card, Form, Input, message, Space, Typography } from 'antd'
+import { useNavigate } from 'react-router-dom'
+import { authApi } from '../api/auth'
+import { useAuthStore } from '../store/authStore'
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-import vn.quankhu.baove.blocklist.dto.BlocklistResponse;
-import vn.quankhu.baove.blocklist.dto.ProposalListItem;
-import vn.quankhu.baove.blocklist.dto.ProposeDomainRequest;
-import vn.quankhu.baove.officer.OfficerRepository;
+interface LoginForm { username: string; password: string }
+interface OtpForm { otp: string }
 
-import java.time.Instant;
-import java.util.List;
+export default function Login() {
+  const nav = useNavigate()
+  const setLogin = useAuthStore((s) => s.setLogin)
+  const [step, setStep] = useState<1 | 2>(1)
+  const [username, setUsername] = useState('')
+  const [sessionToken, setSessionToken] = useState('')
+  const [devOtp, setDevOtp] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
 
-@Service
-public class BlocklistService {
-
-    private static final Logger log = LoggerFactory.getLogger(BlocklistService.class);
-
-    private final BlockDomainRepository domainRepo;
-    private final BlocklistVersionRepository versionRepo;
-    private final OfficerRepository officerRepo;
-
-    public BlocklistService(BlockDomainRepository domainRepo,
-                            BlocklistVersionRepository versionRepo,
-                            OfficerRepository officerRepo) {
-        this.domainRepo = domainRepo;
-        this.versionRepo = versionRepo;
-        this.officerRepo = officerRepo;
+  const onLogin = async (v: LoginForm) => {
+    setLoading(true)
+    try {
+      const res = await authApi.login(v)
+      setUsername(v.username)
+      setSessionToken(res.sessionToken)
+      setDevOtp(res.devOtpCode)
+      setStep(2)
+      message.success(`Nhập mã OTP${res.devOtpCode ? ` (dev: ${res.devOtpCode})` : ''}`)
+    } catch (e: unknown) {
+      const err = e as { response?: { data?: { message?: string } } }
+      message.error(err.response?.data?.message || 'Đăng nhập thất bại')
+    } finally {
+      setLoading(false)
     }
+  }
 
-    public BlocklistResponse getPublicBlocklist() {
-        int currentVersion = versionRepo.findMaxVersion();
-        List<BlockDomain> active = domainRepo.findByStatusOrderByDomainAsc(BlockStatus.ACTIVE);
-        return new BlocklistResponse(
-                currentVersion,
-                active.stream()
-                        .map(d -> new BlocklistResponse.DomainItem(d.getDomain(), d.getCategory().name()))
-                        .toList()
-        );
+  const onOtp = async (v: OtpForm) => {
+    setLoading(true)
+    try {
+      const res = await authApi.verifyOtp(sessionToken, v.otp)
+      // Đặt JWT tạm để interceptor đính khi gọi /me
+      localStorage.setItem('jwt', res.accessToken)
+      const user = await authApi.me()
+      setLogin(res.accessToken, user)
+      message.success(`Xin chào ${res.fullName}`)
+      nav('/registrations', { replace: true })
+    } catch (e: unknown) {
+      localStorage.removeItem('jwt')
+      const err = e as { response?: { data?: { message?: string } } }
+      message.error(err.response?.data?.message || 'OTP sai hoặc hết hạn')
+    } finally {
+      setLoading(false)
     }
+  }
 
-    @Transactional
-    public ProposalListItem propose(Long officerId, ProposeDomainRequest req) {
-        if (req.domain() == null || req.domain().isBlank())
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu domain");
-        if (req.category() == null || req.category().isBlank())
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu category");
-
-        String normDomain = req.domain().trim().toLowerCase();
-        if (domainRepo.findByDomainIgnoreCase(normDomain).isPresent())
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Domain đã có trong danh sách");
-
-        BlockDomain d = new BlockDomain();
-        d.setDomain(normDomain);
-        try {
-            d.setCategory(BlockCategory.valueOf(req.category().toUpperCase()));
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Category không hợp lệ: " + req.category());
-        }
-        d.setStatus(BlockStatus.PENDING);
-        d.setProposedBy(officerId);
-        d.setProposedNote(req.note());
-        d = domainRepo.save(d);
-        log.info("[BLOCKLIST PROPOSE] id={} domain={} by={}", d.getId(), normDomain, officerId);
-        return toItem(d);
-    }
-
-    public List<ProposalListItem> listProposals(String statusFilter) {
-        BlockStatus status = (statusFilter == null || statusFilter.isBlank())
-                ? BlockStatus.PENDING
-                : BlockStatus.valueOf(statusFilter.toUpperCase());
-        return domainRepo.findByStatusOrderByCreatedAtDesc(status).stream()
-                .map(this::toItem)
-                .toList();
-    }
-
-    @Transactional
-    public ProposalListItem approve(Long domainId, Long adminId) {
-        BlockDomain d = domainRepo.findById(domainId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Domain không tồn tại"));
-        if (d.getStatus() == BlockStatus.ACTIVE)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Đã được duyệt rồi");
-
-        int newVersion = versionRepo.findMaxVersion() + 1;
-        d.setStatus(BlockStatus.ACTIVE);
-        d.setApprovedBy(adminId);
-        d.setApprovedAt(Instant.now());
-        d.setVersionAdded(newVersion);
-        domainRepo.save(d);
-
-        BlocklistVersion v = new BlocklistVersion();
-        v.setVersion(newVersion);
-        v.setDiffJson("{\"added\":[\"" + d.getDomain() + "\"],\"removed\":[]}");
-        v.setPublishedBy(adminId);
-        versionRepo.save(v);
-
-        log.info("[BLOCKLIST APPROVE] id={} domain={} version={} by={}",
-                d.getId(), d.getDomain(), newVersion, adminId);
-        return toItem(d);
-    }
-
-    @Transactional
-    public ProposalListItem reject(Long domainId, Long adminId) {
-        BlockDomain d = domainRepo.findById(domainId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Domain không tồn tại"));
-        d.setStatus(BlockStatus.REJECTED);
-        d.setApprovedBy(adminId);
-        d.setApprovedAt(Instant.now());
-        domainRepo.save(d);
-        log.info("[BLOCKLIST REJECT] id={} domain={} by={}", d.getId(), d.getDomain(), adminId);
-        return toItem(d);
-    }
-
-    private ProposalListItem toItem(BlockDomain d) {
-        return new ProposalListItem(
-                d.getId(),
-                d.getDomain(),
-                d.getCategory().name(),
-                d.getStatus().name(),
-                d.getProposedBy(),
-                d.getProposedNote(),
-                d.getVersionAdded(),
-                d.getCreatedAt()
-        );
-    }
+  return (
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f0f2f5' }}>
+      <Card style={{ width: 400 }}>
+        <Typography.Title level={3} style={{ textAlign: 'center' }}>
+          Quản trị quân nhân
+        </Typography.Title>
+        {step === 1 && (
+          <Form<LoginForm> layout="vertical" onFinish={onLogin}>
+            <Form.Item name="username" label="Tài khoản" rules={[{ required: true }]}>
+              <Input size="large" autoComplete="username" />
+            </Form.Item>
+            <Form.Item name="password" label="Mật khẩu" rules={[{ required: true }]}>
+              <Input.Password size="large" autoComplete="current-password" />
+            </Form.Item>
+            <Button type="primary" htmlType="submit" block size="large" loading={loading}>
+              Đăng nhập
+            </Button>
+          </Form>
+        )}
+        {step === 2 && (
+          <Form<OtpForm> layout="vertical" onFinish={onOtp}>
+            <Typography.Paragraph>
+              Tài khoản: <b>{username}</b>
+              {devOtp && <> · Mã dev: <b>{devOtp}</b></>}
+            </Typography.Paragraph>
+            <Form.Item name="otp" label="Mã OTP (6 số)" rules={[{ required: true, len: 6 }]}>
+              <Input size="large" maxLength={6} inputMode="numeric" />
+            </Form.Item>
+            <Space direction="vertical" style={{ width: '100%' }}>
+              <Button type="primary" htmlType="submit" block size="large" loading={loading}>
+                Xác nhận
+              </Button>
+              <Button block onClick={() => setStep(1)}>Quay lại</Button>
+            </Space>
+          </Form>
+        )}
+      </Card>
+    </div>
+  )
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlocklistVersion.java">
-package vn.quankhu.baove.blocklist;
+<file path="web-admin/src/pages/RegistrationList.tsx">
+import { useEffect, useState } from 'react'
+import { Button, Card, Input, Modal, Segmented, Space, Table, Tag, message } from 'antd'
+import { registrationApi, type RegistrationItem } from '../api/registration'
 
-import jakarta.persistence.*;
-import java.time.Instant;
+export default function RegistrationList() {
+  const [items, setItems] = useState<RegistrationItem[]>([])
+  const [status, setStatus] = useState<string>('PENDING')
+  const [loading, setLoading] = useState(false)
+  const [rejecting, setRejecting] = useState<RegistrationItem | null>(null)
+  const [reason, setReason] = useState('')
 
-@Entity
-@Table(name = "blocklist_versions")
-public class BlocklistVersion {
+  const load = async (s: string) => {
+    setLoading(true)
+    try { setItems(await registrationApi.list(s || undefined)) }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi tải') }
+    finally { setLoading(false) }
+  }
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { load(status) }, [status])
 
-    @Column(nullable = false, unique = true)
-    private Integer version;
+  const onApprove = async (id: number) => {
+    try { await registrationApi.approve(id); message.success('Đã duyệt'); load(status) }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
+  }
 
-    @Column(name = "diff_json", columnDefinition = "jsonb")
-    private String diffJson;
+  const onReject = async () => {
+    if (!rejecting) return
+    try { await registrationApi.reject(rejecting.id, reason); message.success('Đã từ chối'); setRejecting(null); setReason(''); load(status) }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    catch (e: any) { message.error(e.response?.data?.message || 'Lỗi') }
+  }
 
-    @Column(name = "published_by")
-    private Long publishedBy;
-
-    @Column(name = "published_at", insertable = false, updatable = false)
-    private Instant publishedAt;
-
-    public Long getId() { return id; }
-    public Integer getVersion() { return version; }
-    public String getDiffJson() { return diffJson; }
-    public Long getPublishedBy() { return publishedBy; }
-    public Instant getPublishedAt() { return publishedAt; }
-
-    public void setVersion(Integer version) { this.version = version; }
-    public void setDiffJson(String diffJson) { this.diffJson = diffJson; }
-    public void setPublishedBy(Long publishedBy) { this.publishedBy = publishedBy; }
+  return (
+    <Card title="Duyệt đăng ký" extra={
+      <Segmented value={status} onChange={(v) => setStatus(v as string)}
+        options={[{ label: 'Chờ duyệt', value: 'PENDING' }, { label: 'Không khớp QS', value: 'ROSTER_MISMATCH' }, { label: 'Đã duyệt', value: 'APPROVED' }, { label: 'Từ chối', value: 'REJECTED' }]} />
+    }>
+      <Table<RegistrationItem> rowKey="id" loading={loading} dataSource={items}
+        columns={[
+          { title: 'ID', dataIndex: 'id', width: 60 },
+          { title: 'Họ tên', dataIndex: 'soldierName' },
+          { title: 'Số hiệu', dataIndex: 'serviceNumber' },
+          { title: 'Đơn vị', dataIndex: 'unitName' },
+          { title: 'Máy', dataIndex: 'deviceModel' },
+          {
+            title: 'Trạng thái', dataIndex: 'status',
+            render: (s, r) => <>
+              <Tag color={s === 'APPROVED' ? 'green' : s === 'REJECTED' ? 'red' : s === 'ROSTER_MISMATCH' ? 'orange' : 'blue'}>{s}</Tag>
+              {!r.rosterMatch && <Tag color="volcano">Không khớp QS</Tag>}
+            </>
+          },
+          {
+            title: 'Hành động',
+            render: (_, r) => r.status === 'APPROVED' || r.status === 'REJECTED' ? '—' : (
+              <Space>
+                <Button type="primary" size="small" onClick={() => onApprove(r.id)}>Duyệt</Button>
+                <Button danger size="small" onClick={() => setRejecting(r)}>Từ chối</Button>
+              </Space>
+            )
+          }
+        ]} />
+      <Modal open={!!rejecting} title={`Từ chối ${rejecting?.soldierName}`} onOk={onReject} onCancel={() => setRejecting(null)}>
+        <Input.TextArea rows={3} placeholder="Lý do" value={reason} onChange={(e) => setReason(e.target.value)} />
+      </Modal>
+    </Card>
+  )
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlocklistVersionRepository.java">
-package vn.quankhu.baove.blocklist;
+<file path="web-admin/src/store/authStore.ts">
+import { create } from 'zustand'
+import { type MeResponse } from '../api/auth'
 
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-
-public interface BlocklistVersionRepository extends JpaRepository<BlocklistVersion, Long> {
-    @Query("SELECT COALESCE(MAX(v.version), 0) FROM BlocklistVersion v")
-    Integer findMaxVersion();
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockStatus.java">
-package vn.quankhu.baove.blocklist;
-
-public enum BlockStatus {
-    PENDING, ACTIVE, INACTIVE, REJECTED
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/OfficerBlocklistController.java">
-package vn.quankhu.baove.blocklist;
-
-import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.*;
-import vn.quankhu.baove.blocklist.dto.ProposalListItem;
-import vn.quankhu.baove.blocklist.dto.ProposeDomainRequest;
-
-import java.util.List;
-
-@RestController
-@RequestMapping("/api/cb1/blocklist")
-public class OfficerBlocklistController {
-
-    private final BlocklistService service;
-
-    public OfficerBlocklistController(BlocklistService service) {
-        this.service = service;
-    }
-
-    @PostMapping("/propose")
-    public ProposalListItem propose(@RequestBody ProposeDomainRequest req, Authentication auth) {
-        Long officerId = Long.parseLong(auth.getName());
-        return service.propose(officerId, req);
-    }
-
-    @GetMapping("/proposals")
-    public List<ProposalListItem> proposals(
-            @RequestParam(value = "status", required = false) String status) {
-        return service.listProposals(status);
-    }
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/blocklist/PublicBlocklistController.java">
-package vn.quankhu.baove.blocklist;
-
-import org.springframework.web.bind.annotation.*;
-import vn.quankhu.baove.blocklist.dto.BlocklistResponse;
-
-@RestController
-@RequestMapping("/api/public/blocklist")
-public class PublicBlocklistController {
-
-    private final BlocklistService service;
-
-    public PublicBlocklistController(BlocklistService service) {
-        this.service = service;
-    }
-
-    @GetMapping
-    public BlocklistResponse current() {
-        return service.getPublicBlocklist();
-    }
-}
-</file>
-
-<file path="scripts/test-cb1-blocklist.ps1">
-$ErrorActionPreference = "Stop"
-$api = "http://localhost:8080"
-
-Write-Host "1) Login cb1_demo..." -ForegroundColor Cyan
-$login = Invoke-RestMethod "$api/api/auth/login" -Method Post `
-    -ContentType "application/json" `
-    -Body (@{ username="cb1_demo"; password="Admin@12345" } | ConvertTo-Json)
-Write-Host "   sessionToken = $($login.sessionToken)"
-Write-Host "   devOtpCode   = $($login.devOtpCode)"
-
-Write-Host "`n2) Verify OTP..." -ForegroundColor Cyan
-$v = Invoke-RestMethod "$api/api/auth/otp" -Method Post `
-    -ContentType "application/json" `
-    -Body (@{ sessionToken=$login.sessionToken; otp=$login.devOtpCode } | ConvertTo-Json)
-Write-Host "   role = $($v.role)"
-$jwt = $v.accessToken
-$h = @{ Authorization = "Bearer $jwt" }
-
-Write-Host "`n3) Xac nhan JWT hoat dong - /api/auth/me..." -ForegroundColor Cyan
-$me = Invoke-RestMethod "$api/api/auth/me" -Headers $h
-Write-Host "   -> $($me.username) / $($me.role) / unitId=$($me.unitId)"
-
-Write-Host "`n4) CB1 xem proposals..." -ForegroundColor Cyan
-$proposals = Invoke-RestMethod "$api/api/cb1/blocklist/proposals" -Headers $h
-Write-Host "   So proposals: $($proposals.Count)"
-$proposals | Format-Table -AutoSize
-
-Write-Host "`n5) CB1 propose domain moi..." -ForegroundColor Cyan
-$propose = Invoke-RestMethod "$api/api/cb1/blocklist/propose" -Method Post `
-    -Headers $h -ContentType "application/json" `
-    -Body (@{ domain="test-casino.vn"; category="GAMBLING"; note="Test tu CB1" } | ConvertTo-Json)
-Write-Host "   id=$($propose.id) domain=$($propose.domain) status=$($propose.status)"
-
-Write-Host "`n6) CB1 KHONG duoc goi endpoint admin (mong doi 403)..." -ForegroundColor Cyan
-try {
-    Invoke-RestMethod "$api/api/admin/blocklist/proposals" -Headers $h
-    Write-Host "   LOI: CB1 goi duoc admin endpoint!" -ForegroundColor Red
-    exit 1
-} catch {
-    Write-Host "   OK: bi tu choi ($($_.Exception.Response.StatusCode.value__))" -ForegroundColor Green
+function base64UrlDecode(str: string): string {
+  let b64 = str.replace(/-/g, '+').replace(/_/g, '/')
+  while (b64.length % 4) b64 += '='
+  return atob(b64)
 }
 
-Write-Host "`n7) Admin duyet proposal..." -ForegroundColor Cyan
-$la = Invoke-RestMethod "$api/api/auth/login" -Method Post `
-    -ContentType "application/json" `
-    -Body (@{ username="admin"; password="Admin@12345" } | ConvertTo-Json)
-$va = Invoke-RestMethod "$api/api/auth/otp" -Method Post `
-    -ContentType "application/json" `
-    -Body (@{ sessionToken=$la.sessionToken; otp=$la.devOtpCode } | ConvertTo-Json)
-$hAdmin = @{ Authorization = "Bearer $($va.accessToken)" }
+function isJwtExpired(jwt: string): boolean {
+  try {
+    const payload = JSON.parse(base64UrlDecode(jwt.split('.')[1])) as { exp?: number }
+    if (!payload.exp) return false
+    return payload.exp * 1000 < Date.now() + 30_000
+  } catch {
+    return true
+  }
+}
 
-$approved = Invoke-RestMethod "$api/api/admin/blocklist/$($propose.id)/approve" -Method Post -Headers $hAdmin
-Write-Host "   status=$($approved.status), versionAdded=$($approved.versionAdded)"
+function readInitialJwt(): string | null {
+  const jwt = localStorage.getItem('jwt')
+  if (!jwt) return null
+  if (isJwtExpired(jwt)) {
+    localStorage.removeItem('jwt')
+    localStorage.removeItem('user')
+    return null
+  }
+  return jwt
+}
 
-Write-Host "`n8) Kiem tra blocklist public version moi..." -ForegroundColor Cyan
-$bl = Invoke-RestMethod "$api/api/public/blocklist"
-Write-Host "   version=$($bl.version), totalDomains=$($bl.domains.Count)"
+function readInitialUser(): MeResponse | null {
+  try {
+    const raw = localStorage.getItem('user')
+    return raw ? (JSON.parse(raw) as MeResponse) : null
+  } catch {
+    return null
+  }
+}
 
-Write-Host "`n==> TAT CA OK" -ForegroundColor Green
-</file>
+interface AuthState {
+  jwt: string | null
+  user: MeResponse | null
+  setLogin: (jwt: string, user: MeResponse) => void
+  setUser: (user: MeResponse) => void
+  logout: () => void
+}
 
-<file path="scripts/test-cb1-get-proposals.ps1">
-Invoke-RestMethod "http://localhost:8080/api/cb1/blocklist/proposals" -Headers $h | Format-Table -AutoSize
-</file>
+export const useAuthStore = create<AuthState>((set) => {
+  const initialJwt = readInitialJwt()
+  const initialUser = initialJwt ? readInitialUser() : null
 
-<file path="scripts/test-cb1-propose.ps1">
-# Login cb1_demo
-$l = Invoke-RestMethod "http://localhost:8080/api/auth/login" -Method Post -ContentType "application/json" `
-    -Body (@{ username="cb1_demo"; password="Admin@12345" } | ConvertTo-Json)
-$v = Invoke-RestMethod "http://localhost:8080/api/auth/otp" -Method Post -ContentType "application/json" `
-    -Body (@{ sessionToken=$l.sessionToken; otp=$l.devOtpCode } | ConvertTo-Json)
-$jwt = $v.accessToken
-$h = @{ Authorization = "Bearer $jwt" }
-
-# Propose domain mới
-$propose = Invoke-RestMethod "http://localhost:8080/api/cb1/blocklist/propose" -Method Post `
-    -Headers $h -ContentType "application/json" `
-    -Body (@{ domain="new-casino.vn"; category="GAMBLING"; note="Trang cờ bạc mới" } | ConvertTo-Json)
-$propose | ConvertTo-Json
-</file>
-
-<file path="scripts/test-public-blocklist.ps1">
-$bl = Invoke-RestMethod "http://localhost:8080/api/public/blocklist"
-Write-Host "Version: $($bl.version)"
-Write-Host "Total domains: $($bl.domains.Count)"
-$bl.domains | Format-Table -AutoSize
+  return {
+    jwt: initialJwt,
+    user: initialUser,
+    setLogin: (jwt, user) => {
+      localStorage.setItem('jwt', jwt)
+      localStorage.setItem('user', JSON.stringify(user))
+      set({ jwt, user })
+    },
+    setUser: (user) => {
+      localStorage.setItem('user', JSON.stringify(user))
+      set({ user })
+    },
+    logout: () => {
+      localStorage.removeItem('jwt')
+      localStorage.removeItem('user')
+      set({ jwt: null, user: null })
+    },
+  }
+})
 </file>
 
 <file path="android/app/src/androidTest/java/vn/quankhu/baove/app/ExampleInstrumentedTest.java">
@@ -2029,6 +2039,433 @@ public class JwtService {
 }
 </file>
 
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/dto/BlocklistResponse.java">
+package vn.quankhu.baove.blocklist.dto;
+
+import java.util.List;
+
+public record BlocklistResponse(int version, List<DomainItem> domains) {
+    public record DomainItem(String domain, String category) {}
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/dto/ProposalListItem.java">
+package vn.quankhu.baove.blocklist.dto;
+
+import java.time.Instant;
+
+public record ProposalListItem(
+        Long id,
+        String domain,
+        String category,
+        String status,
+        Long proposedBy,
+        String proposedNote,
+        Integer versionAdded,
+        Instant createdAt
+) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/dto/ProposeDomainRequest.java">
+package vn.quankhu.baove.blocklist.dto;
+
+public record ProposeDomainRequest(String domain, String category, String note) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/AdminBlocklistController.java">
+package vn.quankhu.baove.blocklist;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+import vn.quankhu.baove.blocklist.dto.ProposalListItem;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/admin/blocklist")
+public class AdminBlocklistController {
+
+    private final BlocklistService service;
+
+    public AdminBlocklistController(BlocklistService service) {
+        this.service = service;
+    }
+
+    @GetMapping("/proposals")
+    public List<ProposalListItem> proposals(
+            @RequestParam(value = "status", required = false) String status) {
+        return service.listProposals(status);
+    }
+
+    @PostMapping("/{id}/approve")
+    public ProposalListItem approve(@PathVariable("id") Long id, Authentication auth) {
+        Long adminId = Long.parseLong(auth.getName());
+        return service.approve(id, adminId);
+    }
+
+    @PostMapping("/{id}/reject")
+    public ProposalListItem reject(@PathVariable("id") Long id, Authentication auth) {
+        Long adminId = Long.parseLong(auth.getName());
+        return service.reject(id, adminId);
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockCategory.java">
+package vn.quankhu.baove.blocklist;
+
+public enum BlockCategory {
+    GAMBLING, BETTING, SCAM, DRUG
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockDomain.java">
+package vn.quankhu.baove.blocklist;
+
+import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.time.Instant;
+
+@Entity
+@Table(name = "block_domains")
+public class BlockDomain {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, length = 255)
+    private String domain;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "block_category")
+    private BlockCategory category;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "block_status")
+    private BlockStatus status = BlockStatus.PENDING;
+
+    @Column(name = "proposed_by")
+    private Long proposedBy;
+
+    @Column(name = "proposed_note", length = 500)
+    private String proposedNote;
+
+    @Column(name = "approved_by")
+    private Long approvedBy;
+
+    @Column(name = "approved_at")
+    private Instant approvedAt;
+
+    @Column(name = "version_added")
+    private Integer versionAdded;
+
+    @Column(name = "created_at", insertable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", insertable = false, updatable = false)
+    private Instant updatedAt;
+
+    // getters
+    public Long getId() { return id; }
+    public String getDomain() { return domain; }
+    public BlockCategory getCategory() { return category; }
+    public BlockStatus getStatus() { return status; }
+    public Long getProposedBy() { return proposedBy; }
+    public String getProposedNote() { return proposedNote; }
+    public Long getApprovedBy() { return approvedBy; }
+    public Instant getApprovedAt() { return approvedAt; }
+    public Integer getVersionAdded() { return versionAdded; }
+    public Instant getCreatedAt() { return createdAt; }
+
+    // setters
+    public void setDomain(String domain) { this.domain = domain; }
+    public void setCategory(BlockCategory category) { this.category = category; }
+    public void setStatus(BlockStatus status) { this.status = status; }
+    public void setProposedBy(Long proposedBy) { this.proposedBy = proposedBy; }
+    public void setProposedNote(String proposedNote) { this.proposedNote = proposedNote; }
+    public void setApprovedBy(Long approvedBy) { this.approvedBy = approvedBy; }
+    public void setApprovedAt(Instant approvedAt) { this.approvedAt = approvedAt; }
+    public void setVersionAdded(Integer versionAdded) { this.versionAdded = versionAdded; }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockDomainRepository.java">
+package vn.quankhu.baove.blocklist;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List;
+import java.util.Optional;
+
+public interface BlockDomainRepository extends JpaRepository<BlockDomain, Long> {
+    Optional<BlockDomain> findByDomainIgnoreCase(String domain);
+    List<BlockDomain> findByStatusOrderByCreatedAtDesc(BlockStatus status);
+    List<BlockDomain> findByStatusOrderByDomainAsc(BlockStatus status);
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlocklistService.java">
+package vn.quankhu.baove.blocklist;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import vn.quankhu.baove.blocklist.dto.BlocklistResponse;
+import vn.quankhu.baove.blocklist.dto.ProposalListItem;
+import vn.quankhu.baove.blocklist.dto.ProposeDomainRequest;
+import vn.quankhu.baove.officer.OfficerRepository;
+
+import java.time.Instant;
+import java.util.List;
+
+@Service
+public class BlocklistService {
+
+    private static final Logger log = LoggerFactory.getLogger(BlocklistService.class);
+
+    private final BlockDomainRepository domainRepo;
+    private final BlocklistVersionRepository versionRepo;
+    private final OfficerRepository officerRepo;
+
+    public BlocklistService(BlockDomainRepository domainRepo,
+                            BlocklistVersionRepository versionRepo,
+                            OfficerRepository officerRepo) {
+        this.domainRepo = domainRepo;
+        this.versionRepo = versionRepo;
+        this.officerRepo = officerRepo;
+    }
+
+    public BlocklistResponse getPublicBlocklist() {
+        int currentVersion = versionRepo.findMaxVersion();
+        List<BlockDomain> active = domainRepo.findByStatusOrderByDomainAsc(BlockStatus.ACTIVE);
+        return new BlocklistResponse(
+                currentVersion,
+                active.stream()
+                        .map(d -> new BlocklistResponse.DomainItem(d.getDomain(), d.getCategory().name()))
+                        .toList()
+        );
+    }
+
+    @Transactional
+    public ProposalListItem propose(Long officerId, ProposeDomainRequest req) {
+        if (req.domain() == null || req.domain().isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu domain");
+        if (req.category() == null || req.category().isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu category");
+
+        String normDomain = req.domain().trim().toLowerCase();
+        if (domainRepo.findByDomainIgnoreCase(normDomain).isPresent())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Domain đã có trong danh sách");
+
+        BlockDomain d = new BlockDomain();
+        d.setDomain(normDomain);
+        try {
+            d.setCategory(BlockCategory.valueOf(req.category().toUpperCase()));
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Category không hợp lệ: " + req.category());
+        }
+        d.setStatus(BlockStatus.PENDING);
+        d.setProposedBy(officerId);
+        d.setProposedNote(req.note());
+        d = domainRepo.save(d);
+        log.info("[BLOCKLIST PROPOSE] id={} domain={} by={}", d.getId(), normDomain, officerId);
+        return toItem(d);
+    }
+
+    public List<ProposalListItem> listProposals(String statusFilter) {
+        BlockStatus status = (statusFilter == null || statusFilter.isBlank())
+                ? BlockStatus.PENDING
+                : BlockStatus.valueOf(statusFilter.toUpperCase());
+        return domainRepo.findByStatusOrderByCreatedAtDesc(status).stream()
+                .map(this::toItem)
+                .toList();
+    }
+
+    @Transactional
+    public ProposalListItem approve(Long domainId, Long adminId) {
+        BlockDomain d = domainRepo.findById(domainId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Domain không tồn tại"));
+        if (d.getStatus() == BlockStatus.ACTIVE)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Đã được duyệt rồi");
+
+        int newVersion = versionRepo.findMaxVersion() + 1;
+        d.setStatus(BlockStatus.ACTIVE);
+        d.setApprovedBy(adminId);
+        d.setApprovedAt(Instant.now());
+        d.setVersionAdded(newVersion);
+        domainRepo.save(d);
+
+        versionRepo.insertVersion(
+                newVersion,
+                "{\"added\":[\"" + d.getDomain() + "\"],\"removed\":[]}",
+                adminId
+        );
+
+        log.info("[BLOCKLIST APPROVE] id={} domain={} version={} by={}",
+                d.getId(), d.getDomain(), newVersion, adminId);
+        return toItem(d);
+    }
+
+    @Transactional
+    public ProposalListItem reject(Long domainId, Long adminId) {
+        BlockDomain d = domainRepo.findById(domainId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Domain không tồn tại"));
+        d.setStatus(BlockStatus.REJECTED);
+        d.setApprovedBy(adminId);
+        d.setApprovedAt(Instant.now());
+        domainRepo.save(d);
+        log.info("[BLOCKLIST REJECT] id={} domain={} by={}", d.getId(), d.getDomain(), adminId);
+        return toItem(d);
+    }
+
+    private ProposalListItem toItem(BlockDomain d) {
+        return new ProposalListItem(
+                d.getId(),
+                d.getDomain(),
+                d.getCategory().name(),
+                d.getStatus().name(),
+                d.getProposedBy(),
+                d.getProposedNote(),
+                d.getVersionAdded(),
+                d.getCreatedAt()
+        );
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlocklistVersion.java">
+package vn.quankhu.baove.blocklist;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(name = "blocklist_versions")
+public class BlocklistVersion {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, unique = true)
+    private Integer version;
+
+    @Column(name = "diff_json", columnDefinition = "jsonb")
+    private String diffJson;
+
+    @Column(name = "published_by")
+    private Long publishedBy;
+
+    @Column(name = "published_at", insertable = false, updatable = false)
+    private Instant publishedAt;
+
+    public Long getId() { return id; }
+    public Integer getVersion() { return version; }
+    public String getDiffJson() { return diffJson; }
+    public Long getPublishedBy() { return publishedBy; }
+    public Instant getPublishedAt() { return publishedAt; }
+
+    public void setVersion(Integer version) { this.version = version; }
+    public void setDiffJson(String diffJson) { this.diffJson = diffJson; }
+    public void setPublishedBy(Long publishedBy) { this.publishedBy = publishedBy; }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlocklistVersionRepository.java">
+package vn.quankhu.baove.blocklist;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface BlocklistVersionRepository extends JpaRepository<BlocklistVersion, Long> {
+
+    @Query("SELECT COALESCE(MAX(v.version), 0) FROM BlocklistVersion v")
+    Integer findMaxVersion();
+
+    @Modifying
+    @Query(value = "INSERT INTO blocklist_versions (version, diff_json, published_by) " +
+            "VALUES (:version, CAST(:diffJson AS jsonb), :publishedBy)",
+            nativeQuery = true)
+    void insertVersion(@Param("version") int version,
+                       @Param("diffJson") String diffJson,
+                       @Param("publishedBy") Long publishedBy);
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockStatus.java">
+package vn.quankhu.baove.blocklist;
+
+public enum BlockStatus {
+    PENDING, ACTIVE, INACTIVE, REJECTED
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/OfficerBlocklistController.java">
+package vn.quankhu.baove.blocklist;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+import vn.quankhu.baove.blocklist.dto.ProposalListItem;
+import vn.quankhu.baove.blocklist.dto.ProposeDomainRequest;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/cb1/blocklist")
+public class OfficerBlocklistController {
+
+    private final BlocklistService service;
+
+    public OfficerBlocklistController(BlocklistService service) {
+        this.service = service;
+    }
+
+    @PostMapping("/propose")
+    public ProposalListItem propose(@RequestBody ProposeDomainRequest req, Authentication auth) {
+        Long officerId = Long.parseLong(auth.getName());
+        return service.propose(officerId, req);
+    }
+
+    @GetMapping("/proposals")
+    public List<ProposalListItem> proposals(
+            @RequestParam(value = "status", required = false) String status) {
+        return service.listProposals(status);
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/PublicBlocklistController.java">
+package vn.quankhu.baove.blocklist;
+
+import org.springframework.web.bind.annotation.*;
+import vn.quankhu.baove.blocklist.dto.BlocklistResponse;
+
+@RestController
+@RequestMapping("/api/public/blocklist")
+public class PublicBlocklistController {
+
+    private final BlocklistService service;
+
+    public PublicBlocklistController(BlocklistService service) {
+        this.service = service;
+    }
+
+    @GetMapping
+    public BlocklistResponse current() {
+        return service.getPublicBlocklist();
+    }
+}
+</file>
+
 <file path="backend/src/main/java/vn/quankhu/baove/config/DevPasswordSeeder.java">
 package vn.quankhu.baove.config;
 
@@ -3173,26 +3610,6 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class BackendApplication {
     public static void main(String[] args) {
         SpringApplication.run(BackendApplication.class, args);
-    }
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/CorsConfig.java">
-package vn.quankhu.baove;
-
-import org.springframework.context.annotation.Configuration;
-import org.springframework.web.servlet.config.annotation.CorsRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-
-@Configuration 
-public class CorsConfig implements WebMvcConfigurer{
-    @Override 
-    public void addCorsMappings(CorsRegistry registry){
-        registry.addMapping("/api/**")
-                .allowedOrigins("http://localhost:5173", "http://localhost")
-                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-                .allowedHeaders("*")
-                .allowCredentials(true);
     }
 }
 </file>
@@ -4397,6 +4814,96 @@ try {
 }
 </file>
 
+<file path="scripts/test-cb1-blocklist.ps1">
+$ErrorActionPreference = "Stop"
+$api = "http://localhost:8080"
+
+Write-Host "1) Login cb1_demo..." -ForegroundColor Cyan
+$login = Invoke-RestMethod "$api/api/auth/login" -Method Post `
+    -ContentType "application/json" `
+    -Body (@{ username="cb1_demo"; password="Admin@12345" } | ConvertTo-Json)
+Write-Host "   sessionToken = $($login.sessionToken)"
+Write-Host "   devOtpCode   = $($login.devOtpCode)"
+
+Write-Host "`n2) Verify OTP..." -ForegroundColor Cyan
+$v = Invoke-RestMethod "$api/api/auth/otp" -Method Post `
+    -ContentType "application/json" `
+    -Body (@{ sessionToken=$login.sessionToken; otp=$login.devOtpCode } | ConvertTo-Json)
+Write-Host "   role = $($v.role)"
+$jwt = $v.accessToken
+$h = @{ Authorization = "Bearer $jwt" }
+
+Write-Host "`n3) Xac nhan JWT hoat dong - /api/auth/me..." -ForegroundColor Cyan
+$me = Invoke-RestMethod "$api/api/auth/me" -Headers $h
+Write-Host "   -> $($me.username) / $($me.role) / unitId=$($me.unitId)"
+
+Write-Host "`n4) CB1 xem proposals..." -ForegroundColor Cyan
+$proposals = Invoke-RestMethod "$api/api/cb1/blocklist/proposals" -Headers $h
+Write-Host "   So proposals: $($proposals.Count)"
+$proposals | Format-Table -AutoSize
+
+Write-Host "`n5) CB1 propose domain moi..." -ForegroundColor Cyan
+$uniqueDomain = "test-" + (Get-Date -Format "yyyyMMddHHmmss") + ".vn"
+$propose = Invoke-RestMethod "$api/api/cb1/blocklist/propose" -Method Post `
+    -Headers $h -ContentType "application/json" `
+    -Body (@{ domain=$uniqueDomain; category="GAMBLING"; note="Test tu CB1" } | ConvertTo-Json)
+Write-Host "   id=$($propose.id) domain=$($propose.domain) status=$($propose.status)"
+
+Write-Host "`n6) CB1 KHONG duoc goi endpoint admin (mong doi 403)..." -ForegroundColor Cyan
+try {
+    Invoke-RestMethod "$api/api/admin/blocklist/proposals" -Headers $h
+    Write-Host "   LOI: CB1 goi duoc admin endpoint!" -ForegroundColor Red
+    exit 1
+} catch {
+    Write-Host "   OK: bi tu choi ($($_.Exception.Response.StatusCode.value__))" -ForegroundColor Green
+}
+
+Write-Host "`n7) Admin duyet proposal..." -ForegroundColor Cyan
+$la = Invoke-RestMethod "$api/api/auth/login" -Method Post `
+    -ContentType "application/json" `
+    -Body (@{ username="admin"; password="Admin@12345" } | ConvertTo-Json)
+$va = Invoke-RestMethod "$api/api/auth/otp" -Method Post `
+    -ContentType "application/json" `
+    -Body (@{ sessionToken=$la.sessionToken; otp=$la.devOtpCode } | ConvertTo-Json)
+$hAdmin = @{ Authorization = "Bearer $($va.accessToken)" }
+
+$approved = Invoke-RestMethod "$api/api/admin/blocklist/$($propose.id)/approve" -Method Post -Headers $hAdmin
+Write-Host "   status=$($approved.status), versionAdded=$($approved.versionAdded)"
+
+Write-Host "`n8) Kiem tra blocklist public version moi..." -ForegroundColor Cyan
+$bl = Invoke-RestMethod "$api/api/public/blocklist"
+Write-Host "   version=$($bl.version), totalDomains=$($bl.domains.Count)"
+
+Write-Host "`n==> TAT CA OK" -ForegroundColor Green
+</file>
+
+<file path="scripts/test-cb1-get-proposals.ps1">
+Invoke-RestMethod "http://localhost:8080/api/cb1/blocklist/proposals" -Headers $h | Format-Table -AutoSize
+</file>
+
+<file path="scripts/test-cb1-propose.ps1">
+# Login cb1_demo
+$l = Invoke-RestMethod "http://localhost:8080/api/auth/login" -Method Post -ContentType "application/json" `
+    -Body (@{ username="cb1_demo"; password="Admin@12345" } | ConvertTo-Json)
+$v = Invoke-RestMethod "http://localhost:8080/api/auth/otp" -Method Post -ContentType "application/json" `
+    -Body (@{ sessionToken=$l.sessionToken; otp=$l.devOtpCode } | ConvertTo-Json)
+$jwt = $v.accessToken
+$h = @{ Authorization = "Bearer $jwt" }
+
+# Propose domain mới
+$propose = Invoke-RestMethod "http://localhost:8080/api/cb1/blocklist/propose" -Method Post `
+    -Headers $h -ContentType "application/json" `
+    -Body (@{ domain="new-casino.vn"; category="GAMBLING"; note="Trang cờ bạc mới" } | ConvertTo-Json)
+$propose | ConvertTo-Json
+</file>
+
+<file path="scripts/test-public-blocklist.ps1">
+$bl = Invoke-RestMethod "http://localhost:8080/api/public/blocklist"
+Write-Host "Version: $($bl.version)"
+Write-Host "Total domains: $($bl.domains.Count)"
+$bl.domains | Format-Table -AutoSize
+</file>
+
 <file path="scripts/test-registration.ps1">
 $ErrorActionPreference = "Stop"
 $api = "http://localhost:8080"
@@ -4478,78 +4985,65 @@ Write-Host "   => $($rejected.status)"
 Write-Host "`n==> TAT CA OK" -ForegroundColor Green
 </file>
 
-<file path="web-admin/public/favicon.svg">
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="46" fill="none" viewBox="0 0 48 46"><path fill="#863bff" d="M25.946 44.938c-.664.845-2.021.375-2.021-.698V33.937a2.26 2.26 0 0 0-2.262-2.262H10.287c-.92 0-1.456-1.04-.92-1.788l7.48-10.471c1.07-1.497 0-3.578-1.842-3.578H1.237c-.92 0-1.456-1.04-.92-1.788L10.013.474c.214-.297.556-.474.92-.474h28.894c.92 0 1.456 1.04.92 1.788l-7.48 10.471c-1.07 1.498 0 3.579 1.842 3.579h11.377c.943 0 1.473 1.088.89 1.83L25.947 44.94z" style="fill:#863bff;fill:color(display-p3 .5252 .23 1);fill-opacity:1"/><mask id="a" width="48" height="46" x="0" y="0" maskUnits="userSpaceOnUse" style="mask-type:alpha"><path fill="#000" d="M25.842 44.938c-.664.844-2.021.375-2.021-.698V33.937a2.26 2.26 0 0 0-2.262-2.262H10.183c-.92 0-1.456-1.04-.92-1.788l7.48-10.471c1.07-1.498 0-3.579-1.842-3.579H1.133c-.92 0-1.456-1.04-.92-1.787L9.91.473c.214-.297.556-.474.92-.474h28.894c.92 0 1.456 1.04.92 1.788l-7.48 10.471c-1.07 1.498 0 3.578 1.842 3.578h11.377c.943 0 1.473 1.088.89 1.832L25.843 44.94z" style="fill:#000;fill-opacity:1"/></mask><g mask="url(#a)"><g filter="url(#b)"><ellipse cx="5.508" cy="14.704" fill="#ede6ff" rx="5.508" ry="14.704" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -4.47 31.516)"/></g><g filter="url(#c)"><ellipse cx="10.399" cy="29.851" fill="#ede6ff" rx="10.399" ry="29.851" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -39.328 7.883)"/></g><g filter="url(#d)"><ellipse cx="5.508" cy="30.487" fill="#7e14ff" rx="5.508" ry="30.487" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.814 -25.913 -14.639)scale(1 -1)"/></g><g filter="url(#e)"><ellipse cx="5.508" cy="30.599" fill="#7e14ff" rx="5.508" ry="30.599" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.814 -32.644 -3.334)scale(1 -1)"/></g><g filter="url(#f)"><ellipse cx="5.508" cy="30.599" fill="#7e14ff" rx="5.508" ry="30.599" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -34.34 30.47)"/></g><g filter="url(#g)"><ellipse cx="14.072" cy="22.078" fill="#ede6ff" rx="14.072" ry="22.078" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="rotate(93.35 24.506 48.493)scale(-1 1)"/></g><g filter="url(#h)"><ellipse cx="3.47" cy="21.501" fill="#7e14ff" rx="3.47" ry="21.501" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.009 28.708 47.59)scale(-1 1)"/></g><g filter="url(#i)"><ellipse cx="3.47" cy="21.501" fill="#7e14ff" rx="3.47" ry="21.501" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.009 28.708 47.59)scale(-1 1)"/></g><g filter="url(#j)"><ellipse cx=".387" cy="8.972" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(39.51 .387 8.972)"/></g><g filter="url(#k)"><ellipse cx="47.523" cy="-6.092" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 47.523 -6.092)"/></g><g filter="url(#l)"><ellipse cx="41.412" cy="6.333" fill="#47bfff" rx="5.971" ry="9.665" style="fill:#47bfff;fill:color(display-p3 .2799 .748 1);fill-opacity:1" transform="rotate(37.892 41.412 6.333)"/></g><g filter="url(#m)"><ellipse cx="-1.879" cy="38.332" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 -1.88 38.332)"/></g><g filter="url(#n)"><ellipse cx="-1.879" cy="38.332" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 -1.88 38.332)"/></g><g filter="url(#o)"><ellipse cx="35.651" cy="29.907" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 35.651 29.907)"/></g><g filter="url(#p)"><ellipse cx="38.418" cy="32.4" fill="#47bfff" rx="5.971" ry="15.297" style="fill:#47bfff;fill:color(display-p3 .2799 .748 1);fill-opacity:1" transform="rotate(37.892 38.418 32.4)"/></g></g><defs><filter id="b" width="60.045" height="41.654" x="-19.77" y="16.149" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="c" width="90.34" height="51.437" x="-54.613" y="-7.533" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="d" width="79.355" height="29.4" x="-49.64" y="2.03" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="e" width="79.579" height="29.4" x="-45.045" y="20.029" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="f" width="79.579" height="29.4" x="-43.513" y="21.178" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="g" width="74.749" height="58.852" x="15.756" y="-17.901" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="h" width="61.377" height="25.362" x="23.548" y="2.284" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="i" width="61.377" height="25.362" x="23.548" y="2.284" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="j" width="56.045" height="63.649" x="-27.636" y="-22.853" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="k" width="54.814" height="64.646" x="20.116" y="-38.415" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="l" width="33.541" height="35.313" x="24.641" y="-11.323" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="m" width="54.814" height="64.646" x="-29.286" y="6.009" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="n" width="54.814" height="64.646" x="-29.286" y="6.009" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="o" width="54.814" height="64.646" x="8.244" y="-2.416" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="p" width="39.409" height="43.623" x="18.713" y="10.588" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter></defs></svg>
-</file>
-
-<file path="web-admin/public/icons.svg">
-<svg xmlns="http://www.w3.org/2000/svg">
-  <symbol id="bluesky-icon" viewBox="0 0 16 17">
-    <g clip-path="url(#bluesky-clip)"><path fill="#08060d" d="M7.75 7.735c-.693-1.348-2.58-3.86-4.334-5.097-1.68-1.187-2.32-.981-2.74-.79C.188 2.065.1 2.812.1 3.251s.241 3.602.398 4.13c.52 1.744 2.367 2.333 4.07 2.145-2.495.37-4.71 1.278-1.805 4.512 3.196 3.309 4.38-.71 4.987-2.746.608 2.036 1.307 5.91 4.93 2.746 2.72-2.746.747-4.143-1.747-4.512 1.702.189 3.55-.4 4.07-2.145.156-.528.397-3.691.397-4.13s-.088-1.186-.575-1.406c-.42-.19-1.06-.395-2.741.79-1.755 1.24-3.64 3.752-4.334 5.099"/></g>
-    <defs><clipPath id="bluesky-clip"><path fill="#fff" d="M.1.85h15.3v15.3H.1z"/></clipPath></defs>
-  </symbol>
-  <symbol id="discord-icon" viewBox="0 0 20 19">
-    <path fill="#08060d" d="M16.224 3.768a14.5 14.5 0 0 0-3.67-1.153c-.158.286-.343.67-.47.976a13.5 13.5 0 0 0-4.067 0c-.128-.306-.317-.69-.476-.976A14.4 14.4 0 0 0 3.868 3.77C1.546 7.28.916 10.703 1.231 14.077a14.7 14.7 0 0 0 4.5 2.306q.545-.748.965-1.587a9.5 9.5 0 0 1-1.518-.74q.191-.14.372-.293c2.927 1.369 6.107 1.369 8.999 0q.183.152.372.294-.723.437-1.52.74.418.838.963 1.588a14.6 14.6 0 0 0 4.504-2.308c.37-3.911-.63-7.302-2.644-10.309m-9.13 8.234c-.878 0-1.599-.82-1.599-1.82 0-.998.705-1.82 1.6-1.82.894 0 1.614.82 1.599 1.82.001 1-.705 1.82-1.6 1.82m5.91 0c-.878 0-1.599-.82-1.599-1.82 0-.998.705-1.82 1.6-1.82.893 0 1.614.82 1.599 1.82 0 1-.706 1.82-1.6 1.82"/>
-  </symbol>
-  <symbol id="documentation-icon" viewBox="0 0 21 20">
-    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="m15.5 13.333 1.533 1.322c.645.555.967.833.967 1.178s-.322.623-.967 1.179L15.5 18.333m-3.333-5-1.534 1.322c-.644.555-.966.833-.966 1.178s.322.623.966 1.179l1.534 1.321"/>
-    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M17.167 10.836v-4.32c0-1.41 0-2.117-.224-2.68-.359-.906-1.118-1.621-2.08-1.96-.599-.21-1.349-.21-2.848-.21-2.623 0-3.935 0-4.983.369-1.684.591-3.013 1.842-3.641 3.428C3 6.449 3 7.684 3 10.154v2.122c0 2.558 0 3.838.706 4.726q.306.383.713.671c.76.536 1.79.64 3.581.66"/>
-    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M3 10a2.78 2.78 0 0 1 2.778-2.778c.555 0 1.209.097 1.748-.047.48-.129.854-.503.982-.982.145-.54.048-1.194.048-1.749a2.78 2.78 0 0 1 2.777-2.777"/>
-  </symbol>
-  <symbol id="github-icon" viewBox="0 0 19 19">
-    <path fill="#08060d" fill-rule="evenodd" d="M9.356 1.85C5.05 1.85 1.57 5.356 1.57 9.694a7.84 7.84 0 0 0 5.324 7.44c.387.079.528-.168.528-.376 0-.182-.013-.805-.013-1.454-2.165.467-2.616-.935-2.616-.935-.349-.91-.864-1.143-.864-1.143-.71-.48.051-.48.051-.48.787.051 1.2.805 1.2.805.695 1.194 1.817.857 2.268.649.064-.507.27-.857.49-1.052-1.728-.182-3.545-.857-3.545-3.87 0-.857.31-1.558.8-2.104-.078-.195-.349-1 .077-2.078 0 0 .657-.208 2.14.805a7.5 7.5 0 0 1 1.946-.26c.657 0 1.328.092 1.946.26 1.483-1.013 2.14-.805 2.14-.805.426 1.078.155 1.883.078 2.078.502.546.799 1.247.799 2.104 0 3.013-1.818 3.675-3.558 3.87.284.247.528.714.528 1.454 0 1.052-.012 1.896-.012 2.156 0 .208.142.455.528.377a7.84 7.84 0 0 0 5.324-7.441c.013-4.338-3.48-7.844-7.773-7.844" clip-rule="evenodd"/>
-  </symbol>
-  <symbol id="social-icon" viewBox="0 0 20 20">
-    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M12.5 6.667a4.167 4.167 0 1 0-8.334 0 4.167 4.167 0 0 0 8.334 0"/>
-    <path fill="none" stroke="#aa3bff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.35" d="M2.5 16.667a5.833 5.833 0 0 1 8.75-5.053m3.837.474.513 1.035c.07.144.257.282.414.309l.93.155c.596.1.736.536.307.965l-.723.73a.64.64 0 0 0-.152.531l.207.903c.164.715-.213.991-.84.618l-.872-.52a.63.63 0 0 0-.577 0l-.872.52c-.624.373-1.003.094-.84-.618l.207-.903a.64.64 0 0 0-.152-.532l-.723-.729c-.426-.43-.289-.864.306-.964l.93-.156a.64.64 0 0 0 .412-.31l.513-1.034c.28-.562.735-.562 1.012 0"/>
-  </symbol>
-  <symbol id="x-icon" viewBox="0 0 19 19">
-    <path fill="#08060d" fill-rule="evenodd" d="M1.893 1.98c.052.072 1.245 1.769 2.653 3.77l2.892 4.114c.183.261.333.48.333.486s-.068.089-.152.183l-.522.593-.765.867-3.597 4.087c-.375.426-.734.834-.798.905a1 1 0 0 0-.118.148c0 .01.236.017.664.017h.663l.729-.83c.4-.457.796-.906.879-.999a692 692 0 0 0 1.794-2.038c.034-.037.301-.34.594-.675l.551-.624.345-.392a7 7 0 0 1 .34-.374c.006 0 .93 1.306 2.052 2.903l2.084 2.965.045.063h2.275c1.87 0 2.273-.003 2.266-.021-.008-.02-1.098-1.572-3.894-5.547-2.013-2.862-2.28-3.246-2.273-3.266.008-.019.282-.332 2.085-2.38l2-2.274 1.567-1.782c.022-.028-.016-.03-.65-.03h-.674l-.3.342a871 871 0 0 1-1.782 2.025c-.067.075-.405.458-.75.852a100 100 0 0 1-.803.91c-.148.172-.299.344-.99 1.127-.304.343-.32.358-.345.327-.015-.019-.904-1.282-1.976-2.808L6.365 1.85H1.8zm1.782.91 8.078 11.294c.772 1.08 1.413 1.973 1.425 1.984.016.017.241.02 1.05.017l1.03-.004-2.694-3.766L7.796 5.75 5.722 2.852l-1.039-.004-1.039-.004z" clip-rule="evenodd"/>
-  </symbol>
-</svg>
-</file>
-
-<file path="web-admin/src/assets/react.svg">
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true" role="img" class="iconify iconify--logos" width="35.93" height="32" preserveAspectRatio="xMidYMid meet" viewBox="0 0 256 228"><path fill="#00D8FF" d="M210.483 73.824a171.49 171.49 0 0 0-8.24-2.597c.465-1.9.893-3.777 1.273-5.621c6.238-30.281 2.16-54.676-11.769-62.708c-13.355-7.7-35.196.329-57.254 19.526a171.23 171.23 0 0 0-6.375 5.848a155.866 155.866 0 0 0-4.241-3.917C100.759 3.829 77.587-4.822 63.673 3.233C50.33 10.957 46.379 33.89 51.995 62.588a170.974 170.974 0 0 0 1.892 8.48c-3.28.932-6.445 1.924-9.474 2.98C17.309 83.498 0 98.307 0 113.668c0 15.865 18.582 31.778 46.812 41.427a145.52 145.52 0 0 0 6.921 2.165a167.467 167.467 0 0 0-2.01 9.138c-5.354 28.2-1.173 50.591 12.134 58.266c13.744 7.926 36.812-.22 59.273-19.855a145.567 145.567 0 0 0 5.342-4.923a168.064 168.064 0 0 0 6.92 6.314c21.758 18.722 43.246 26.282 56.54 18.586c13.731-7.949 18.194-32.003 12.4-61.268a145.016 145.016 0 0 0-1.535-6.842c1.62-.48 3.21-.974 4.76-1.488c29.348-9.723 48.443-25.443 48.443-41.52c0-15.417-17.868-30.326-45.517-39.844Zm-6.365 70.984c-1.4.463-2.836.91-4.3 1.345c-3.24-10.257-7.612-21.163-12.963-32.432c5.106-11 9.31-21.767 12.459-31.957c2.619.758 5.16 1.557 7.61 2.4c23.69 8.156 38.14 20.213 38.14 29.504c0 9.896-15.606 22.743-40.946 31.14Zm-10.514 20.834c2.562 12.94 2.927 24.64 1.23 33.787c-1.524 8.219-4.59 13.698-8.382 15.893c-8.067 4.67-25.32-1.4-43.927-17.412a156.726 156.726 0 0 1-6.437-5.87c7.214-7.889 14.423-17.06 21.459-27.246c12.376-1.098 24.068-2.894 34.671-5.345a134.17 134.17 0 0 1 1.386 6.193ZM87.276 214.515c-7.882 2.783-14.16 2.863-17.955.675c-8.075-4.657-11.432-22.636-6.853-46.752a156.923 156.923 0 0 1 1.869-8.499c10.486 2.32 22.093 3.988 34.498 4.994c7.084 9.967 14.501 19.128 21.976 27.15a134.668 134.668 0 0 1-4.877 4.492c-9.933 8.682-19.886 14.842-28.658 17.94ZM50.35 144.747c-12.483-4.267-22.792-9.812-29.858-15.863c-6.35-5.437-9.555-10.836-9.555-15.216c0-9.322 13.897-21.212 37.076-29.293c2.813-.98 5.757-1.905 8.812-2.773c3.204 10.42 7.406 21.315 12.477 32.332c-5.137 11.18-9.399 22.249-12.634 32.792a134.718 134.718 0 0 1-6.318-1.979Zm12.378-84.26c-4.811-24.587-1.616-43.134 6.425-47.789c8.564-4.958 27.502 2.111 47.463 19.835a144.318 144.318 0 0 1 3.841 3.545c-7.438 7.987-14.787 17.08-21.808 26.988c-12.04 1.116-23.565 2.908-34.161 5.309a160.342 160.342 0 0 1-1.76-7.887Zm110.427 27.268a347.8 347.8 0 0 0-7.785-12.803c8.168 1.033 15.994 2.404 23.343 4.08c-2.206 7.072-4.956 14.465-8.193 22.045a381.151 381.151 0 0 0-7.365-13.322Zm-45.032-43.861c5.044 5.465 10.096 11.566 15.065 18.186a322.04 322.04 0 0 0-30.257-.006c4.974-6.559 10.069-12.652 15.192-18.18ZM82.802 87.83a323.167 323.167 0 0 0-7.227 13.238c-3.184-7.553-5.909-14.98-8.134-22.152c7.304-1.634 15.093-2.97 23.209-3.984a321.524 321.524 0 0 0-7.848 12.897Zm8.081 65.352c-8.385-.936-16.291-2.203-23.593-3.793c2.26-7.3 5.045-14.885 8.298-22.6a321.187 321.187 0 0 0 7.257 13.246c2.594 4.48 5.28 8.868 8.038 13.147Zm37.542 31.03c-5.184-5.592-10.354-11.779-15.403-18.433c4.902.192 9.899.29 14.978.29c5.218 0 10.376-.117 15.453-.343c-4.985 6.774-10.018 12.97-15.028 18.486Zm52.198-57.817c3.422 7.8 6.306 15.345 8.596 22.52c-7.422 1.694-15.436 3.058-23.88 4.071a382.417 382.417 0 0 0 7.859-13.026a347.403 347.403 0 0 0 7.425-13.565Zm-16.898 8.101a358.557 358.557 0 0 1-12.281 19.815a329.4 329.4 0 0 1-23.444.823c-7.967 0-15.716-.248-23.178-.732a310.202 310.202 0 0 1-12.513-19.846h.001a307.41 307.41 0 0 1-10.923-20.627a310.278 310.278 0 0 1 10.89-20.637l-.001.001a307.318 307.318 0 0 1 12.413-19.761c7.613-.576 15.42-.876 23.31-.876H128c7.926 0 15.743.303 23.354.883a329.357 329.357 0 0 1 12.335 19.695a358.489 358.489 0 0 1 11.036 20.54a329.472 329.472 0 0 1-11 20.722Zm22.56-122.124c8.572 4.944 11.906 24.881 6.52 51.026c-.344 1.668-.73 3.367-1.15 5.09c-10.622-2.452-22.155-4.275-34.23-5.408c-7.034-10.017-14.323-19.124-21.64-27.008a160.789 160.789 0 0 1 5.888-5.4c18.9-16.447 36.564-22.941 44.612-18.3ZM128 90.808c12.625 0 22.86 10.235 22.86 22.86s-10.235 22.86-22.86 22.86s-22.86-10.235-22.86-22.86s10.235-22.86 22.86-22.86Z"></path></svg>
-</file>
-
-<file path="web-admin/src/assets/vite.svg">
-<svg xmlns="http://www.w3.org/2000/svg" width="77" height="47" fill="none" aria-labelledby="vite-logo-title" viewBox="0 0 77 47"><title id="vite-logo-title">Vite</title><style>.parenthesis{fill:#000}@media (prefers-color-scheme:dark){.parenthesis{fill:#fff}}</style><path fill="#9135ff" d="M40.151 45.71c-.663.844-2.02.374-2.02-.699V34.708a2.26 2.26 0 0 0-2.262-2.262H24.493c-.92 0-1.457-1.04-.92-1.788l7.479-10.471c1.07-1.498 0-3.578-1.842-3.578H15.443c-.92 0-1.456-1.04-.92-1.788l9.696-13.576c.213-.297.556-.474.92-.474h28.894c.92 0 1.456 1.04.92 1.788l-7.48 10.472c-1.07 1.497 0 3.578 1.842 3.578h11.376c.944 0 1.474 1.087.89 1.83L40.153 45.712z"/><mask id="a" width="48" height="47" x="14" y="0" maskUnits="userSpaceOnUse" style="mask-type:alpha"><path fill="#000" d="M40.047 45.71c-.663.843-2.02.374-2.02-.699V34.708a2.26 2.26 0 0 0-2.262-2.262H24.389c-.92 0-1.457-1.04-.92-1.788l7.479-10.472c1.07-1.497 0-3.578-1.842-3.578H15.34c-.92 0-1.456-1.04-.92-1.788l9.696-13.575c.213-.297.556-.474.92-.474H53.93c.92 0 1.456 1.04.92 1.788L47.37 13.03c-1.07 1.498 0 3.578 1.842 3.578h11.376c.944 0 1.474 1.088.89 1.831L40.049 45.712z"/></mask><g mask="url(#a)"><g filter="url(#b)"><ellipse cx="5.508" cy="14.704" fill="#eee6ff" rx="5.508" ry="14.704" transform="rotate(269.814 20.96 11.29)scale(-1 1)"/></g><g filter="url(#c)"><ellipse cx="10.399" cy="29.851" fill="#eee6ff" rx="10.399" ry="29.851" transform="rotate(89.814 -16.902 -8.275)scale(1 -1)"/></g><g filter="url(#d)"><ellipse cx="5.508" cy="30.487" fill="#8900ff" rx="5.508" ry="30.487" transform="rotate(89.814 -19.197 -7.127)scale(1 -1)"/></g><g filter="url(#e)"><ellipse cx="5.508" cy="30.599" fill="#8900ff" rx="5.508" ry="30.599" transform="rotate(89.814 -25.928 4.177)scale(1 -1)"/></g><g filter="url(#f)"><ellipse cx="5.508" cy="30.599" fill="#8900ff" rx="5.508" ry="30.599" transform="rotate(89.814 -25.738 5.52)scale(1 -1)"/></g><g filter="url(#g)"><ellipse cx="14.072" cy="22.078" fill="#eee6ff" rx="14.072" ry="22.078" transform="rotate(93.35 31.245 55.578)scale(-1 1)"/></g><g filter="url(#h)"><ellipse cx="3.47" cy="21.501" fill="#8900ff" rx="3.47" ry="21.501" transform="rotate(89.009 35.419 55.202)scale(-1 1)"/></g><g filter="url(#i)"><ellipse cx="3.47" cy="21.501" fill="#8900ff" rx="3.47" ry="21.501" transform="rotate(89.009 35.419 55.202)scale(-1 1)"/></g><g filter="url(#j)"><ellipse cx="14.592" cy="9.743" fill="#8900ff" rx="4.407" ry="29.108" transform="rotate(39.51 14.592 9.743)"/></g><g filter="url(#k)"><ellipse cx="61.728" cy="-5.321" fill="#8900ff" rx="4.407" ry="29.108" transform="rotate(37.892 61.728 -5.32)"/></g><g filter="url(#l)"><ellipse cx="55.618" cy="7.104" fill="#00c2ff" rx="5.971" ry="9.665" transform="rotate(37.892 55.618 7.104)"/></g><g filter="url(#m)"><ellipse cx="12.326" cy="39.103" fill="#8900ff" rx="4.407" ry="29.108" transform="rotate(37.892 12.326 39.103)"/></g><g filter="url(#n)"><ellipse cx="12.326" cy="39.103" fill="#8900ff" rx="4.407" ry="29.108" transform="rotate(37.892 12.326 39.103)"/></g><g filter="url(#o)"><ellipse cx="49.857" cy="30.678" fill="#8900ff" rx="4.407" ry="29.108" transform="rotate(37.892 49.857 30.678)"/></g><g filter="url(#p)"><ellipse cx="52.623" cy="33.171" fill="#00c2ff" rx="5.971" ry="15.297" transform="rotate(37.892 52.623 33.17)"/></g></g><path d="M6.919 0c-9.198 13.166-9.252 33.575 0 46.789h6.215c-9.25-13.214-9.196-33.623 0-46.789zm62.424 0h-6.215c9.198 13.166 9.252 33.575 0 46.789h6.215c9.25-13.214 9.196-33.623 0-46.789" class="parenthesis"/><defs><filter id="b" width="60.045" height="41.654" x="-5.564" y="16.92" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="7.659"/></filter><filter id="c" width="90.34" height="51.437" x="-40.407" y="-6.762" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="7.659"/></filter><filter id="d" width="79.355" height="29.4" x="-35.435" y="2.801" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="e" width="79.579" height="29.4" x="-30.84" y="20.8" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="f" width="79.579" height="29.4" x="-29.307" y="21.949" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="g" width="74.749" height="58.852" x="29.961" y="-17.13" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="7.659"/></filter><filter id="h" width="61.377" height="25.362" x="37.754" y="3.055" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="i" width="61.377" height="25.362" x="37.754" y="3.055" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="j" width="56.045" height="63.649" x="-13.43" y="-22.082" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="k" width="54.814" height="64.646" x="34.321" y="-37.644" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="l" width="33.541" height="35.313" x="38.847" y="-10.552" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="m" width="54.814" height="64.646" x="-15.081" y="6.78" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="n" width="54.814" height="64.646" x="-15.081" y="6.78" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="o" width="54.814" height="64.646" x="22.45" y="-1.645" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter><filter id="p" width="39.409" height="43.623" x="32.919" y="11.36" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17286" stdDeviation="4.596"/></filter></defs></svg>
-</file>
-
 <file path="web-admin/src/App.tsx">
-import { useEffect, useState } from 'react'
+import { type ReactElement, useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { ConfigProvider, Spin } from 'antd'
+import viVN from 'antd/locale/vi_VN'
+import Login from './pages/Login'
+import AppLayout from './components/AppLayout'
+import RegistrationList from './pages/RegistrationList'
+import BlocklistPage from './pages/BlocklistPage'
+import { useAuthStore } from './store/authStore'
+import { authApi } from './api/auth'
 
-const API = import.meta.env.VITE_API_BASE || 'http://localhost:8080'
+function RequireAuth({ children }: { children: ReactElement }) {
+  const jwt = useAuthStore((s) => s.jwt)
+  const user = useAuthStore((s) => s.user)
+  const setUser = useAuthStore((s) => s.setUser)
+  const logout = useAuthStore((s) => s.logout)
 
-interface Health {
-  status: string
-  service: string
+  // Dẫn xuất từ state - không cần state riêng
+  const needsHydration = !!jwt && !user
+
+  useEffect(() => {
+    if (!needsHydration) return
+    let cancelled = false
+    authApi
+      .me()
+      .then((u) => { if (!cancelled) setUser(u) })
+      .catch(() => { if (!cancelled) logout() })
+    return () => { cancelled = true }
+  }, [needsHydration, setUser, logout])
+
+  if (!jwt) return <Navigate to="/login" replace />
+
+  if (needsHydration) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Spin size="large" />
+      </div>
+    )
+  }
+
+  return children
 }
 
 export default function App() {
-  const [health, setHealth] = useState<Health | null>(null)
-  const [error, setError] = useState<string>('')
-
-  useEffect(() => {
-    fetch(`${API}/api/health`)
-      .then((r) => r.json())
-      .then(setHealth)
-      .catch((e) => setError(e.message))
-  }, [])
-
   return (
-    <div style={{ padding: 40, fontFamily: 'sans-serif' }}>
-      <h1>Quan ly dien thoai quan nhan</h1>
-      {error && <p style={{ color: 'red' }}>Loi: {error}</p>}
-      {!health && !error && <p>Dang ket noi backend...</p>}
-      {health && (
-        <div style={{ padding: 16, background: '#e8f5e9', borderRadius: 8 }}>
-          <p>✅ Backend: <b>{health.service}</b></p>
-          <p>Trang thai: <b>{health.status}</b></p>
-        </div>
-      )}
-    </div>
+    <ConfigProvider locale={viVN}>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
+            <Route path="/registrations" element={<RegistrationList />} />
+            <Route path="/blocklist" element={<BlocklistPage />} />
+            <Route path="/" element={<Navigate to="/registrations" replace />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </ConfigProvider>
   )
 }
 </file>
@@ -4557,12 +5051,11 @@ export default function App() {
 <file path="web-admin/src/main.tsx">
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App.tsx'
+import App from './App'
+import 'antd/dist/reset.css'
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+  <StrictMode><App /></StrictMode>,
 )
 </file>
 
@@ -4658,8 +5151,26 @@ server {
   listen 80;
   root /usr/share/nginx/html;
   index index.html;
+
+  # SPA fallback
   location / {
     try_files $uri $uri/ /index.html;
+  }
+
+  # Proxy API sang backend container
+  location /api/ {
+    proxy_pass http://backend:8080/api/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 60s;
+  }
+
+  # Uploads
+  location /uploads/ {
+    proxy_pass http://backend:8080/uploads/;
   }
 }
 </file>
@@ -5263,8 +5774,11 @@ Xem `docs/HUONG-DAN-TRIEN-KHAI.md`
 <file path="backend/src/main/java/vn/quankhu/baove/SecurityConfig.java">
 package vn.quankhu.baove;
 
+import java.util.List;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -5272,6 +5786,9 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import vn.quankhu.baove.auth.JwtAuthFiler;
 
@@ -5286,20 +5803,47 @@ public class SecurityConfig {
     }
 
     @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration cfg = new CorsConfiguration();
+        cfg.setAllowedOrigins(List.of(
+                "http://localhost",
+                "http://localhost:80",
+                "http://localhost:5173",
+                "http://127.0.0.1",
+                "http://127.0.0.1:80",
+                "http://127.0.0.1:5173"
+        ));
+        cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
+        cfg.setAllowedHeaders(List.of("*"));
+        cfg.setExposedHeaders(List.of("Authorization"));
+        cfg.setAllowCredentials(true);
+        cfg.setMaxAge(3600L);
+
+        UrlBasedCorsConfigurationSource src = new UrlBasedCorsConfigurationSource();
+        src.registerCorsConfiguration("/**", cfg);
+        return src;
+    }
+
+    @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
+            .cors(cors -> cors.configurationSource(corsConfigurationSource()))   // ⬅️ BẮT BUỘC
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                //Public
+                // Preflight luôn pass
+                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+
+                // Public
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/health")).permitAll()
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/actuator/**")).permitAll()
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/auth/login")).permitAll()
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/auth/otp")).permitAll()
-                .requestMatchers(AntPathRequestMatcher.antMatcher("/error")).permitAll()
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/public/**")).permitAll()
+                .requestMatchers(AntPathRequestMatcher.antMatcher("/error")).permitAll()
+                .requestMatchers(AntPathRequestMatcher.antMatcher("/uploads/**")).permitAll()
 
-                //Role-based
+                // Role-based
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/admin/**")).hasRole("QT")
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/cb2/**")).hasAnyRole("CB2", "QT")
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/cb1/**")).hasAnyRole("CB1", "CB2", "QT")
