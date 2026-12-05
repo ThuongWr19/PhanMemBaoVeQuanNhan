@@ -137,6 +137,21 @@ backend/
                 AuthService.java
                 JwtAuthFiler.java
                 JwtService.java
+              blocklist/
+                dto/
+                  BlocklistResponse.java
+                  ProposalListItem.java
+                  ProposeDomainRequest.java
+                AdminBlocklistController.java
+                BlockCategory.java
+                BlockDomain.java
+                BlockDomainRepository.java
+                BlocklistService.java
+                BlocklistVersion.java
+                BlocklistVersionRepository.java
+                BlockStatus.java
+                OfficerBlocklistController.java
+                PublicBlocklistController.java
               config/
                 DevPasswordSeeder.java
                 WebMvcConfig.java
@@ -182,6 +197,7 @@ backend/
           migration/
             V1__init.sql
             V2__seed_soldiers.sql
+            V3__blocklist_v2.sql
         application.yml
   Dockerfile
   mvnw
@@ -192,6 +208,10 @@ deploy/
   docker-compose.yml
 scripts/
   health-check.ps1
+  test-cb1-blocklist.ps1
+  test-cb1-get-proposals.ps1
+  test-cb1-propose.ps1
+  test-public-blocklist.ps1
   test-registration.ps1
 web-admin/
   public/
@@ -223,323 +243,120 @@ README.md
 <files>
 This section contains the contents of the repository's files.
 
-<file path="backend/src/main/java/vn/quankhu/baove/config/WebMvcConfig.java">
-package vn.quankhu.baove.config;
-
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-
-import java.nio.file.Paths;
-
-@Configuration
-public class WebMvcConfig implements WebMvcConfigurer {
-
-    @Value("${app.upload.dir:uploads}")
-    private String uploadDir;
-
-    @Override
-    public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        String absPath = Paths.get(uploadDir).toAbsolutePath().toString();
-        registry.addResourceHandler("/uploads/**")
-                .addResourceLocations("file:" + absPath + "/");
-    }
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/device/Device.java">
-package vn.quankhu.baove.device;
-
-import jakarta.persistence.*;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-import java.time.Instant;
-
-@Entity
-@Table(name = "devices")
-public class Device {
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(name = "soldier_id", nullable = false)
-    private Long soldierId;
-
-    @Enumerated(EnumType.STRING)
-    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
-    @Column(nullable = false, columnDefinition = "platform_type")
-    private PlatformType platform = PlatformType.ANDROID;
-
-    private String brand;
-    private String model;
-
-    @Column(name = "android_version")
-    private String androidVersion;
-
-    @Column(name = "android_id")
-    private String androidId;
-
-    private String imei;
-
-    @Column(name = "machine_code", nullable = false, unique = true, length = 100)
-    private String machineCode;
-
-    @Column(name = "qr_signature", length = 255)
-    private String qrSignature;
-
-    @Column(name = "qr_signature_issued_at")
-    private Instant qrSignatureIssuedAt;
-
-    @Column(name = "app_version")
-    private String appVersion;
-
-    @Column(name = "last_seen_at")
-    private Instant lastSeenAt;
-
-    @Column(nullable = false)
-    private boolean active = true;
-
-    @Column(name = "created_at", insertable = false, updatable = false)
-    private Instant createdAt;
-
-    // getters
-    public Long getId() { return id; }
-    public Long getSoldierId() { return soldierId; }
-    public PlatformType getPlatform() { return platform; }
-    public String getBrand() { return brand; }
-    public String getModel() { return model; }
-    public String getAndroidVersion() { return androidVersion; }
-    public String getAndroidId() { return androidId; }
-    public String getImei() { return imei; }
-    public String getMachineCode() { return machineCode; }
-    public String getQrSignature() { return qrSignature; }
-    public Instant getQrSignatureIssuedAt() { return qrSignatureIssuedAt; }
-    public boolean isActive() { return active; }
-
-    // setters
-    public void setSoldierId(Long soldierId) { this.soldierId = soldierId; }
-    public void setPlatform(PlatformType platform) { this.platform = platform; }
-    public void setBrand(String brand) { this.brand = brand; }
-    public void setModel(String model) { this.model = model; }
-    public void setAndroidVersion(String androidVersion) { this.androidVersion = androidVersion; }
-    public void setAndroidId(String androidId) { this.androidId = androidId; }
-    public void setImei(String imei) { this.imei = imei; }
-    public void setMachineCode(String machineCode) { this.machineCode = machineCode; }
-    public void setQrSignature(String qrSignature) { this.qrSignature = qrSignature; }
-    public void setQrSignatureIssuedAt(Instant t) { this.qrSignatureIssuedAt = t; }
-    public void setAppVersion(String appVersion) { this.appVersion = appVersion; }
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/device/DeviceRepository.java">
-package vn.quankhu.baove.device;
-
-import org.springframework.data.jpa.repository.JpaRepository;
-import java.util.Optional;
-
-public interface DeviceRepository extends JpaRepository<Device, Long> {
-    Optional<Device> findByMachineCode(String machineCode);
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/device/PlatformType.java">
-package vn.quankhu.baove.device;
-
-public enum PlatformType {
-    ANDROID, IOS
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/registration/dto/ApproveRejectRequest.java">
-package vn.quankhu.baove.registration.dto;
-
-public record ApproveRejectRequest(String reason) {}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/registration/dto/RegisterRequest.java">
-package vn.quankhu.baove.registration.dto;
-
-public record RegisterRequest(
-        // Soldier (A-02)
-        String fullName,
-        String serviceNumber,
-        String birthDate,        // ISO "yyyy-MM-dd"
-        String rank,
-        String position,
-        Long unitId,
-        String phone,
-        // Device (A-03)
-        String deviceBrand,
-        String deviceModel,
-        String androidVersion,
-        String androidId,
-        String imei,
-        String appVersion,
-        // Photo optional: data URL hoặc base64 thuần
-        String photoBase64
-) {}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/registration/dto/RegisterResponse.java">
-package vn.quankhu.baove.registration.dto;
-
-public record RegisterResponse(
-        Long registrationId,
-        String status,
-        boolean rosterMatch,
-        String machineCode,
-        String qrSignature,
-        String photoUrl,
-        String message
-) {}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/registration/dto/RegistrationListItem.java">
-package vn.quankhu.baove.registration.dto;
-
-import java.time.Instant;
-
-public record RegistrationListItem(
-        Long id,
-        String soldierName,
-        String serviceNumber,
-        String unitName,
-        String deviceModel,
-        String status,
-        boolean rosterMatch,
-        Instant createdAt,
-        String photoUrl
-) {}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/registration/OfficerRegistrationController.java">
-package vn.quankhu.baove.registration;
-
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
-import vn.quankhu.baove.registration.dto.ApproveRejectRequest;
-import vn.quankhu.baove.registration.dto.RegistrationListItem;
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/dto/BlocklistResponse.java">
+package vn.quankhu.baove.blocklist.dto;
 
 import java.util.List;
 
+public record BlocklistResponse(int version, List<DomainItem> domains) {
+    public record DomainItem(String domain, String category) {}
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/dto/ProposalListItem.java">
+package vn.quankhu.baove.blocklist.dto;
+
+import java.time.Instant;
+
+public record ProposalListItem(
+        Long id,
+        String domain,
+        String category,
+        String status,
+        Long proposedBy,
+        String proposedNote,
+        Integer versionAdded,
+        Instant createdAt
+) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/dto/ProposeDomainRequest.java">
+package vn.quankhu.baove.blocklist.dto;
+
+public record ProposeDomainRequest(String domain, String category, String note) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/AdminBlocklistController.java">
+package vn.quankhu.baove.blocklist;
+
 import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.*;
+import vn.quankhu.baove.blocklist.dto.ProposalListItem;
 
+import java.util.List;
 
+@RestController
+@RequestMapping("/api/admin/blocklist")
+public class AdminBlocklistController {
 
-@RestController 
-@RequestMapping("/api/cb1/registrations")
-public class OfficerRegistrationController {
-    private final RegistrationService service;
+    private final BlocklistService service;
 
-    public OfficerRegistrationController(RegistrationService service){
+    public AdminBlocklistController(BlocklistService service) {
         this.service = service;
     }
 
-    @GetMapping
-    public List<RegistrationListItem> list(Authentication auth, @RequestParam(required = false) String status) {
-        Long officerId = Long.parseLong(auth.getName());
-        return service.listForOfficer(officerId, status);
+    @GetMapping("/proposals")
+    public List<ProposalListItem> proposals(
+            @RequestParam(value = "status", required = false) String status) {
+        return service.listProposals(status);
     }
 
     @PostMapping("/{id}/approve")
-    public RegistrationListItem approve(@PathVariable Long id, Authentication auth) {
-        Long officerId = Long.parseLong(auth.getName());
-        return service.approve(id, officerId);
+    public ProposalListItem approve(@PathVariable("id") Long id, Authentication auth) {
+        Long adminId = Long.parseLong(auth.getName());
+        return service.approve(id, adminId);
     }
 
     @PostMapping("/{id}/reject")
-    public RegistrationListItem reject(@PathVariable Long id, @RequestBody(required = false) ApproveRejectRequest body, Authentication auth) {
-        Long officerId = Long.parseLong(auth.getName());
-        String reason = body != null ? body.reason() : null;
-        return service.reject(id, officerId, reason);
+    public ProposalListItem reject(@PathVariable("id") Long id, Authentication auth) {
+        Long adminId = Long.parseLong(auth.getName());
+        return service.reject(id, adminId);
     }
-    
-    
-    
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/registration/PublicRegistrationController.java">
-package vn.quankhu.baove.registration;
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockCategory.java">
+package vn.quankhu.baove.blocklist;
 
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
-import vn.quankhu.baove.registration.dto.RegisterRequest;
-import vn.quankhu.baove.registration.dto.RegisterResponse;
-
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-
-
-
-@RestController 
-@RequestMapping("/api/public/registrations")
-public class PublicRegistrationController {
-    private final RegistrationService service;
-
-    public PublicRegistrationController(RegistrationService service){
-        this.service = service;
-    }
-
-    @PostMapping
-    public RegisterResponse register(@RequestBody RegisterRequest req) {
-        return service.register(req);
-    }
-
-    @GetMapping("/status/{machineCode}")
-    public RegisterResponse status(@RequestParam String machineCode) {
-        return service.checkStatus(machineCode);
-    }
-    
-    
+public enum BlockCategory {
+    GAMBLING, BETTING, SCAM, DRUG
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/registration/Registration.java">
-package vn.quankhu.baove.registration;
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockDomain.java">
+package vn.quankhu.baove.blocklist;
 
 import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+
 import java.time.Instant;
 
 @Entity
-@Table(name = "registrations")
-public class Registration {
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+@Table(name = "block_domains")
+public class BlockDomain {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "soldier_id", nullable = false)
-    private Long soldierId;
-
-    @Column(name = "device_id", nullable = false)
-    private Long deviceId;
-
-    @Column(name = "photo_url", length = 500)
-    private String photoUrl;
-
-    @Column(name = "roster_match", nullable = false)
-    private boolean rosterMatch = false;
-
-    @Column(name = "roster_mismatch_note", length = 500)
-    private String rosterMismatchNote;
+    @Column(nullable = false, length = 255)
+    private String domain;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
-    @Column(nullable = false, columnDefinition = "registration_status")
-    private RegistrationStatus status = RegistrationStatus.PENDING;
+    @Column(nullable = false, columnDefinition = "block_category")
+    private BlockCategory category;
 
-    @Column(name = "reject_reason", length = 500)
-    private String rejectReason;
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "block_status")
+    private BlockStatus status = BlockStatus.PENDING;
+
+    @Column(name = "proposed_by")
+    private Long proposedBy;
+
+    @Column(name = "proposed_note", length = 500)
+    private String proposedNote;
 
     @Column(name = "approved_by")
     private Long approvedBy;
@@ -547,377 +364,8 @@ public class Registration {
     @Column(name = "approved_at")
     private Instant approvedAt;
 
-    @Column(name = "created_at", insertable = false, updatable = false)
-    private Instant createdAt;
-
-    @Column(name = "updated_at", insertable = false, updatable = false)
-    private Instant updatedAt;
-
-    // getters / setters
-    public Long getId() { return id; }
-    public Long getSoldierId() { return soldierId; }
-    public void setSoldierId(Long soldierId) { this.soldierId = soldierId; }
-    public Long getDeviceId() { return deviceId; }
-    public void setDeviceId(Long deviceId) { this.deviceId = deviceId; }
-    public String getPhotoUrl() { return photoUrl; }
-    public void setPhotoUrl(String photoUrl) { this.photoUrl = photoUrl; }
-    public boolean isRosterMatch() { return rosterMatch; }
-    public void setRosterMatch(boolean rosterMatch) { this.rosterMatch = rosterMatch; }
-    public String getRosterMismatchNote() { return rosterMismatchNote; }
-    public void setRosterMismatchNote(String v) { this.rosterMismatchNote = v; }
-    public RegistrationStatus getStatus() { return status; }
-    public void setStatus(RegistrationStatus status) { this.status = status; }
-    public String getRejectReason() { return rejectReason; }
-    public void setRejectReason(String rejectReason) { this.rejectReason = rejectReason; }
-    public Long getApprovedBy() { return approvedBy; }
-    public void setApprovedBy(Long approvedBy) { this.approvedBy = approvedBy; }
-    public Instant getApprovedAt() { return approvedAt; }
-    public void setApprovedAt(Instant approvedAt) { this.approvedAt = approvedAt; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getUpdatedAt() { return updatedAt; }
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/registration/RegistrationRepository.java">
-package vn.quankhu.baove.registration;
-
-import org.springframework.data.jpa.repository.JpaRepository;
-import java.util.List;
-
-public interface RegistrationRepository extends JpaRepository<Registration, Long> {
-    List<Registration> findByStatusOrderByCreatedAtDesc(RegistrationStatus status);
-    List<Registration> findTop100ByOrderByCreatedAtDesc();
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/registration/RegistrationService.java">
-package vn.quankhu.baove.registration;
-
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
-import java.util.Base64;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
-
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-
-import vn.quankhu.baove.device.Device;
-import vn.quankhu.baove.device.DeviceRepository;
-import vn.quankhu.baove.device.PlatformType;
-import vn.quankhu.baove.officer.Officer;
-import vn.quankhu.baove.officer.OfficerRepository;
-import vn.quankhu.baove.registration.dto.RegisterRequest;
-import vn.quankhu.baove.registration.dto.RegisterResponse;
-import vn.quankhu.baove.registration.dto.RegistrationListItem;
-import vn.quankhu.baove.soldier.Soldier;
-import vn.quankhu.baove.soldier.SoldierRepository;
-import vn.quankhu.baove.unit.Unit;
-import vn.quankhu.baove.unit.UnitRepository;
-
-@Service 
-public class RegistrationService {
-    
-    private static final Logger log = LoggerFactory.getLogger(RegistrationService.class);
-    
-    private final SoldierRepository soldierRepo;
-    private final DeviceRepository deviceRepo;
-    private final RegistrationRepository registrationRepo;
-    private final UnitRepository unitRepo;
-    private final OfficerRepository officerRepo;
-
-    @Value("${app.device.machine-code-secret}")
-    private String machineCodeSecret;
-
-    @Value("${app.upload.dir:uploads}")
-    private String uploadDir;
-
-    public RegistrationService(SoldierRepository soldierRepo, DeviceRepository deviceRepo, RegistrationRepository registrationRepo, UnitRepository unitRepository, OfficerRepository officerRepo){
-        this.soldierRepo = soldierRepo;
-        this.deviceRepo = deviceRepo;
-        this.registrationRepo = registrationRepo;
-        this.unitRepo = unitRepository;
-        this.officerRepo = officerRepo;
-    }
-
-    @Transactional
-    public RegisterResponse register(RegisterRequest req){
-        validate(req);
-
-        Optional<Soldier> found = soldierRepo.findByServiceNumber(req.serviceNumber());
-        boolean rosterMatch = false;
-        String mismatchNote = null;
-        Soldier soldier = null;
-
-        if(found.isEmpty())
-            mismatchNote = "Số hiệu '" + req.serviceNumber() + "' không có trong quân số";
-        else{
-            soldier = found.get();
-            boolean nameOk = soldier.getFullName().equalsIgnoreCase(req.fullName());
-            boolean dobOk = true;
-            if(req.birthDate() != null && soldier.getBirthDate() != null)
-                dobOk = soldier.getBirthDate().toString().equals(req.birthDate());
-            if(nameOk && dobOk)
-                rosterMatch = true;
-            else
-                mismatchNote = "Thông tin không khớp quân số (Họ tên hoặc ngày sinh)";
-        }
-
-        if(found.isEmpty()){
-            soldier = new Soldier();
-            soldier.setFullName(req.fullName());
-            soldier.setServiceNumber(req.serviceNumber());
-            if(req.birthDate() != null){
-                try {
-                    soldier.setBirthDate(LocalDate.parse(req.birthDate()));
-                } catch (DateTimeParseException ignored) {
-                }
-            }
-            soldier.setRank(req.rank());
-            soldier.setPosition(req.position());
-            soldier.setUnitId(req.unitId());
-            soldier.setPhone(req.phone());
-            soldier = soldierRepo.save(soldier);
-        }
-
-        String machineCode = UUID.randomUUID().toString();
-        String qrSignature = hmacSha256(machineCode);
-
-        Device device = new Device();
-        device.setSoldierId(soldier.getId());
-        device.setPlatform(PlatformType.ANDROID);
-        device.setBrand(req.deviceBrand());
-        device.setModel(req.deviceModel());
-        device.setAndroidVersion(req.androidVersion());
-        device.setAndroidId(req.androidId());
-        device.setImei(req.imei());
-        device.setAppVersion(req.appVersion());
-        device.setMachineCode(machineCode);
-        device.setQrSignature(qrSignature);
-        device.setQrSignatureIssuedAt(Instant.now());
-        device = deviceRepo.save(device);
-
-        String photoUrl = null;
-        if(req.photoBase64() != null && !req.photoBase64().isBlank())
-            photoUrl = savePhoto(req.photoBase64());
-
-        Registration reg = new Registration();
-        reg.setSoldierId(soldier.getId());
-        reg.setDeviceId(device.getId());
-        reg.setPhotoUrl(photoUrl);
-        reg.setRosterMatch(rosterMatch);
-        reg.setRosterMismatchNote(mismatchNote);
-        reg.setStatus(rosterMatch ? RegistrationStatus.PENDING : RegistrationStatus.ROSTER_MISMATCH);
-        reg = registrationRepo.save(reg);
-
-        log.info("[REGISTER] id={} user={} status={} rosterMatch={}", reg.getId(), req.fullName(), reg.getStatus(), rosterMatch);
-        return new RegisterResponse(
-                reg.getId(),
-                reg.getStatus().name(),
-                rosterMatch,
-                machineCode,
-                qrSignature,
-                photoUrl,
-                rosterMatch
-                    ? "Đăng ký thành công, chờ cán bộ đại đội duyệt"
-                    : "Đăng ký đã ghi nhận nhưng không khớp quân số. Cán bộ sẽ kiểm tra."
-        );
-    }
-
-    public RegisterResponse checkStatus(String machineCode){
-        Device d = deviceRepo.findByMachineCode(machineCode).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Machine code không tồn tại"));
-        Registration r = registrationRepo.findById(d.getId()).orElse(null);
-
-        List<Registration> regs = registrationRepo.findAll();
-        Registration found = regs.stream().filter(x -> x.getDeviceId().equals(d.getId())).findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chưa có đăng ký"));
-
-        return new RegisterResponse(found.getId(), found.getStatus().name(), found.isRosterMatch(), d.getMachineCode(), d.getQrSignature(), found.getPhotoUrl(), switch(found.getStatus()){
-            case PENDING -> "Đang chờ duyệt";
-            case APPROVED -> "Đã được duyệt";
-            case REJECTED -> "Bị từ chối: " + (found.getRejectReason() == null ? "" : found.getRejectReason());
-            case ROSTER_MISMATCH -> "Chờ cán bộ xác minh quân số";
-        });
-    }
-
-    public List<RegistrationListItem> listForOfficer(Long officerId, String statusFilter){
-        Officer officer = officerRepo.findById(officerId).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Officer không tồn tại"));
-
-        Set<Long> allowedUnitIds = resolveAllowedUnits(officer);
-
-        List<Registration> regs;
-        if(statusFilter == null || statusFilter.isBlank())
-            regs = registrationRepo.findTop100ByOrderByCreatedAtDesc();
-        else {
-            RegistrationStatus status = RegistrationStatus.valueOf(statusFilter.toUpperCase());
-            regs = registrationRepo.findByStatusOrderByCreatedAtDesc(status);
-        }
-
-        List<RegistrationListItem> result = new ArrayList<>();
-        for(Registration r : regs) {
-            Soldier s = soldierRepo.findById(r.getSoldierId()).orElse(null);
-            if(s == null) continue;
-            if(!allowedUnitIds.contains(s.getUnitId())) continue;
-
-            Unit u = unitRepo.findById(s.getUnitId()).orElse(null);
-            Device d = deviceRepo.findById(r.getDeviceId()).orElse(null);
-
-            result.add(new RegistrationListItem(r.getId(), s.getFullName(), s.getServiceNumber(), u != null ? u.getName() : "", d != null ? (d.getBrand() + " " + d.getModel()) : "", r.getStatus().name(), r.isRosterMatch(), r.getCreatedAt(), r.getPhotoUrl()));
-        }
-        return result;
-    }
-
-    @Transactional
-    public RegistrationListItem approve(Long regId, Long officerId){
-        Registration r = registrationRepo.findById(regId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Registration không tồn tại"));
-        if(r.getStatus() == RegistrationStatus.APPROVED)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Đã được duyệt rồi");
-        r.setStatus(RegistrationStatus.APPROVED);
-        r.setApprovedBy(officerId);
-        r.setApprovedAt(Instant.now());
-        r.setRejectReason(null);
-        registrationRepo.save(r);
-        log.info("[APPROVE] reg={} by officer={}", regId, officerId);
-        return toListItem(r);
-    }
-
-    @Transactional
-    public RegistrationListItem reject(Long regId, Long officerId, String reason){
-        Registration r = registrationRepo.findById(regId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Registration không tồn tại"));
-        r.setStatus(RegistrationStatus.REJECTED);
-        r.setApprovedBy(officerId);
-        r.setApprovedAt(Instant.now());
-        r.setRejectReason(reason == null || reason.isBlank() ? "Không có lý do cụ thể" : reason);
-        registrationRepo.save(r);
-        log.info("[REJECT] reg={} by officer={} reason={}", regId, officerId, reason);
-        return toListItem(r);
-    }
-
-    private RegistrationListItem toListItem(Registration r) {
-        Soldier s = soldierRepo.findById(r.getSoldierId()).orElse(null);
-        Unit u = s != null ? unitRepo.findById(s.getUnitId()).orElse(null) : null;
-        Device d = deviceRepo.findById(r.getDeviceId()).orElse(null);
-        return new RegistrationListItem(r.getId(), s != null ? s.getFullName() : "", s != null ? s.getServiceNumber() : "", u != null ? u.getName() : "", d != null ? (d.getBrand() + " " + d.getModel()) : "", r.getStatus().name(), r.isRosterMatch(), r.getCreatedAt(), r.getPhotoUrl());
-    }
-
-    private Set<Long> resolveAllowedUnits(Officer officer) {
-        if(officer.getUnitId() == null)
-            return new HashSet<>(unitRepo.findAll().stream().map(Unit::getId).toList());
-        Unit base = unitRepo.findById(officer.getUnitId()).orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Unit không tồn tại"));
-        String prefix = base.getPath();
-        Set<Long> ids = new HashSet<>();
-        for(Unit u : unitRepo.findByActiveTrueOrderByPathAsc())
-            if(u.getPath() != null && (u.getPath().equals(prefix) || u.getPath().startsWith(prefix + ".")))
-                ids.add(u.getId());
-        return ids;
-    }
-    
-    private void validate(RegisterRequest req) {
-        if (req.fullName() == null || req.fullName().isBlank())
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu họ tên");
-        if (req.serviceNumber() == null || req.serviceNumber().isBlank())
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu số hiệu");
-        if (req.unitId() == null)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu đơn vị");
-        if (req.deviceModel() == null || req.deviceModel().isBlank())
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu model máy");
-    }
-
-    private String savePhoto(String photoBase64) {
-        try {
-            String raw = photoBase64;
-            int comma = photoBase64.indexOf(',');
-            if(comma >= 0) raw = photoBase64.substring(comma + 1);
-
-            byte[] bytes = Base64.getDecoder().decode(raw);
-            if(bytes.length > 5 * 1024 * 1024)
-                throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Ảnh quá 5MB");
-
-            Path dir = Paths.get(uploadDir, "photos");
-            Files.createDirectories(dir);
-            String fileName = UUID.randomUUID() + ".jpg";
-            Files.write(dir.resolve(fileName), bytes);
-            return "/uploads/photos" + fileName;
-        } catch (ResponseStatusException e){
-            throw e;
-        } catch (Exception e){
-            log.warn("Không lưu được ảnh: {}", e.getMessage());
-            return null;
-        }
-    }
-
-    private String hmacSha256(String input) {
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(machineCodeSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            byte[] sig = mac.doFinal(input.getBytes(StandardCharsets.UTF_8));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
-        } catch (Exception e) {
-            throw new RuntimeException("Không thể tạo chữ ký QR", e);
-        }
-    }
-
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/registration/RegistrationStatus.java">
-package vn.quankhu.baove.registration;
-
-public enum RegistrationStatus {
-    PENDING, ROSTER_MISMATCH, APPROVED, REJECTED
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/soldier/Soldier.java">
-package vn.quankhu.baove.soldier;
-
-import jakarta.persistence.*;
-import java.time.Instant;
-import java.time.LocalDate;
-
-@Entity
-@Table(name = "soldiers")
-public class Soldier {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(name = "full_name", nullable = false)
-    private String fullName;
-
-    @Column(name = "service_number", nullable = false, unique = true, length = 50)
-    private String serviceNumber;
-
-    @Column(name = "birth_date")
-    private LocalDate birthDate;
-
-    private String rank;
-    private String position;
-
-    @Column(name = "unit_id", nullable = false)
-    private Long unitId;
-
-    private String phone;
-
-    @Column(nullable = false)
-    private boolean active = true;
+    @Column(name = "version_added")
+    private Integer versionAdded;
 
     @Column(name = "created_at", insertable = false, updatable = false)
     private Instant createdAt;
@@ -926,229 +374,378 @@ public class Soldier {
     private Instant updatedAt;
 
     // getters
-    public Long       getId()              { return id; }
-    public String     getFullName()        { return fullName; }
-    public String     getServiceNumber()   { return serviceNumber; }
-    public LocalDate  getBirthDate()       { return birthDate; }
-    public String     getRank()            { return rank; }
-    public String     getPosition()        { return position; }
-    public Long       getUnitId()          { return unitId; }
-    public String     getPhone()           { return phone; }
-    public boolean    isActive()           { return active; }
-    public Instant    getCreatedAt()       { return createdAt; }
-    public Instant    getUpdatedAt()       { return updatedAt; }
+    public Long getId() { return id; }
+    public String getDomain() { return domain; }
+    public BlockCategory getCategory() { return category; }
+    public BlockStatus getStatus() { return status; }
+    public Long getProposedBy() { return proposedBy; }
+    public String getProposedNote() { return proposedNote; }
+    public Long getApprovedBy() { return approvedBy; }
+    public Instant getApprovedAt() { return approvedAt; }
+    public Integer getVersionAdded() { return versionAdded; }
+    public Instant getCreatedAt() { return createdAt; }
 
     // setters
-    public void setFullName(String fullName)          { this.fullName = fullName; }
-    public void setServiceNumber(String serviceNumber){ this.serviceNumber = serviceNumber; }
-    public void setBirthDate(LocalDate birthDate)     { this.birthDate = birthDate; }
-    public void setRank(String rank)                  { this.rank = rank; }
-    public void setPosition(String position)          { this.position = position; }
-    public void setUnitId(Long unitId)                { this.unitId = unitId; }
-    public void setPhone(String phone)                { this.phone = phone; }
-    public void setActive(boolean active)             { this.active = active; }
+    public void setDomain(String domain) { this.domain = domain; }
+    public void setCategory(BlockCategory category) { this.category = category; }
+    public void setStatus(BlockStatus status) { this.status = status; }
+    public void setProposedBy(Long proposedBy) { this.proposedBy = proposedBy; }
+    public void setProposedNote(String proposedNote) { this.proposedNote = proposedNote; }
+    public void setApprovedBy(Long approvedBy) { this.approvedBy = approvedBy; }
+    public void setApprovedAt(Instant approvedAt) { this.approvedAt = approvedAt; }
+    public void setVersionAdded(Integer versionAdded) { this.versionAdded = versionAdded; }
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/soldier/SoldierRepository.java">
-package vn.quankhu.baove.soldier;
-
-import java.util.Optional;
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockDomainRepository.java">
+package vn.quankhu.baove.blocklist;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List;
+import java.util.Optional;
 
-public interface SoldierRepository extends JpaRepository<Soldier, Long>{
-    Optional<Soldier> findByServiceNumber(String serviceNumber);
+public interface BlockDomainRepository extends JpaRepository<BlockDomain, Long> {
+    Optional<BlockDomain> findByDomainIgnoreCase(String domain);
+    List<BlockDomain> findByStatusOrderByCreatedAtDesc(BlockStatus status);
+    List<BlockDomain> findByStatusOrderByDomainAsc(BlockStatus status);
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/unit/Unit.java">
-package vn.quankhu.baove.unit;
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlocklistService.java">
+package vn.quankhu.baove.blocklist;
 
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import vn.quankhu.baove.blocklist.dto.BlocklistResponse;
+import vn.quankhu.baove.blocklist.dto.ProposalListItem;
+import vn.quankhu.baove.blocklist.dto.ProposeDomainRequest;
+import vn.quankhu.baove.officer.OfficerRepository;
+
+import java.time.Instant;
+import java.util.List;
+
+@Service
+public class BlocklistService {
+
+    private static final Logger log = LoggerFactory.getLogger(BlocklistService.class);
+
+    private final BlockDomainRepository domainRepo;
+    private final BlocklistVersionRepository versionRepo;
+    private final OfficerRepository officerRepo;
+
+    public BlocklistService(BlockDomainRepository domainRepo,
+                            BlocklistVersionRepository versionRepo,
+                            OfficerRepository officerRepo) {
+        this.domainRepo = domainRepo;
+        this.versionRepo = versionRepo;
+        this.officerRepo = officerRepo;
+    }
+
+    public BlocklistResponse getPublicBlocklist() {
+        int currentVersion = versionRepo.findMaxVersion();
+        List<BlockDomain> active = domainRepo.findByStatusOrderByDomainAsc(BlockStatus.ACTIVE);
+        return new BlocklistResponse(
+                currentVersion,
+                active.stream()
+                        .map(d -> new BlocklistResponse.DomainItem(d.getDomain(), d.getCategory().name()))
+                        .toList()
+        );
+    }
+
+    @Transactional
+    public ProposalListItem propose(Long officerId, ProposeDomainRequest req) {
+        if (req.domain() == null || req.domain().isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu domain");
+        if (req.category() == null || req.category().isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu category");
+
+        String normDomain = req.domain().trim().toLowerCase();
+        if (domainRepo.findByDomainIgnoreCase(normDomain).isPresent())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Domain đã có trong danh sách");
+
+        BlockDomain d = new BlockDomain();
+        d.setDomain(normDomain);
+        try {
+            d.setCategory(BlockCategory.valueOf(req.category().toUpperCase()));
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Category không hợp lệ: " + req.category());
+        }
+        d.setStatus(BlockStatus.PENDING);
+        d.setProposedBy(officerId);
+        d.setProposedNote(req.note());
+        d = domainRepo.save(d);
+        log.info("[BLOCKLIST PROPOSE] id={} domain={} by={}", d.getId(), normDomain, officerId);
+        return toItem(d);
+    }
+
+    public List<ProposalListItem> listProposals(String statusFilter) {
+        BlockStatus status = (statusFilter == null || statusFilter.isBlank())
+                ? BlockStatus.PENDING
+                : BlockStatus.valueOf(statusFilter.toUpperCase());
+        return domainRepo.findByStatusOrderByCreatedAtDesc(status).stream()
+                .map(this::toItem)
+                .toList();
+    }
+
+    @Transactional
+    public ProposalListItem approve(Long domainId, Long adminId) {
+        BlockDomain d = domainRepo.findById(domainId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Domain không tồn tại"));
+        if (d.getStatus() == BlockStatus.ACTIVE)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Đã được duyệt rồi");
+
+        int newVersion = versionRepo.findMaxVersion() + 1;
+        d.setStatus(BlockStatus.ACTIVE);
+        d.setApprovedBy(adminId);
+        d.setApprovedAt(Instant.now());
+        d.setVersionAdded(newVersion);
+        domainRepo.save(d);
+
+        BlocklistVersion v = new BlocklistVersion();
+        v.setVersion(newVersion);
+        v.setDiffJson("{\"added\":[\"" + d.getDomain() + "\"],\"removed\":[]}");
+        v.setPublishedBy(adminId);
+        versionRepo.save(v);
+
+        log.info("[BLOCKLIST APPROVE] id={} domain={} version={} by={}",
+                d.getId(), d.getDomain(), newVersion, adminId);
+        return toItem(d);
+    }
+
+    @Transactional
+    public ProposalListItem reject(Long domainId, Long adminId) {
+        BlockDomain d = domainRepo.findById(domainId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Domain không tồn tại"));
+        d.setStatus(BlockStatus.REJECTED);
+        d.setApprovedBy(adminId);
+        d.setApprovedAt(Instant.now());
+        domainRepo.save(d);
+        log.info("[BLOCKLIST REJECT] id={} domain={} by={}", d.getId(), d.getDomain(), adminId);
+        return toItem(d);
+    }
+
+    private ProposalListItem toItem(BlockDomain d) {
+        return new ProposalListItem(
+                d.getId(),
+                d.getDomain(),
+                d.getCategory().name(),
+                d.getStatus().name(),
+                d.getProposedBy(),
+                d.getProposedNote(),
+                d.getVersionAdded(),
+                d.getCreatedAt()
+        );
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlocklistVersion.java">
+package vn.quankhu.baove.blocklist;
 
 import jakarta.persistence.*;
+import java.time.Instant;
 
-@Entity 
-@Table(name = "units")
-public class Unit {
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+@Entity
+@Table(name = "blocklist_versions")
+public class BlocklistVersion {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 50)
-    private String code;
+    @Column(nullable = false, unique = true)
+    private Integer version;
 
-    @Column(nullable = false)
-    private String name;
+    @Column(name = "diff_json", columnDefinition = "jsonb")
+    private String diffJson;
 
-    @Enumerated(EnumType.STRING)
-    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
-    @Column(nullable = false, columnDefinition = "unit_level")
-    private UnitLevel level;
+    @Column(name = "published_by")
+    private Long publishedBy;
 
-    @Column(name = "parent_id")
-    private Long parentId;
-
-    @Column(length = 500)
-    private String path;
-
-    @Column(nullable = false)
-    private boolean active = true;
+    @Column(name = "published_at", insertable = false, updatable = false)
+    private Instant publishedAt;
 
     public Long getId() { return id; }
-    public String getCode() { return code; }
-    public String getName() { return name; }
-    public UnitLevel getLevel() { return level; }
-    public Long getParentId() { return parentId; }
-    public String getPath() { return path; }
-    public boolean isActive() { return active; }
+    public Integer getVersion() { return version; }
+    public String getDiffJson() { return diffJson; }
+    public Long getPublishedBy() { return publishedBy; }
+    public Instant getPublishedAt() { return publishedAt; }
+
+    public void setVersion(Integer version) { this.version = version; }
+    public void setDiffJson(String diffJson) { this.diffJson = diffJson; }
+    public void setPublishedBy(Long publishedBy) { this.publishedBy = publishedBy; }
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/unit/UnitController.java">
-package vn.quankhu.baove.unit;
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlocklistVersionRepository.java">
+package vn.quankhu.baove.blocklist;
 
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+public interface BlocklistVersionRepository extends JpaRepository<BlocklistVersion, Long> {
+    @Query("SELECT COALESCE(MAX(v.version), 0) FROM BlocklistVersion v")
+    Integer findMaxVersion();
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/BlockStatus.java">
+package vn.quankhu.baove.blocklist;
+
+public enum BlockStatus {
+    PENDING, ACTIVE, INACTIVE, REJECTED
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/OfficerBlocklistController.java">
+package vn.quankhu.baove.blocklist;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+import vn.quankhu.baove.blocklist.dto.ProposalListItem;
+import vn.quankhu.baove.blocklist.dto.ProposeDomainRequest;
 
 import java.util.List;
-@RestController 
-@RequestMapping("/api/public/units")
-public class UnitController {
-    private final UnitRepository repo;
 
-    public UnitController(UnitRepository repo){
-        this.repo = repo;
+@RestController
+@RequestMapping("/api/cb1/blocklist")
+public class OfficerBlocklistController {
+
+    private final BlocklistService service;
+
+    public OfficerBlocklistController(BlocklistService service) {
+        this.service = service;
+    }
+
+    @PostMapping("/propose")
+    public ProposalListItem propose(@RequestBody ProposeDomainRequest req, Authentication auth) {
+        Long officerId = Long.parseLong(auth.getName());
+        return service.propose(officerId, req);
+    }
+
+    @GetMapping("/proposals")
+    public List<ProposalListItem> proposals(
+            @RequestParam(value = "status", required = false) String status) {
+        return service.listProposals(status);
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/blocklist/PublicBlocklistController.java">
+package vn.quankhu.baove.blocklist;
+
+import org.springframework.web.bind.annotation.*;
+import vn.quankhu.baove.blocklist.dto.BlocklistResponse;
+
+@RestController
+@RequestMapping("/api/public/blocklist")
+public class PublicBlocklistController {
+
+    private final BlocklistService service;
+
+    public PublicBlocklistController(BlocklistService service) {
+        this.service = service;
     }
 
     @GetMapping
-    public List<UnitDto> List() {
-        return repo.findByActiveTrueOrderByPathAsc().stream().map(u -> new UnitDto(u.getId(), u.getCode(), u.getName(), u.getLevel().name(), u.getParentId())).toList();
+    public BlocklistResponse current() {
+        return service.getPublicBlocklist();
     }
-    
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/unit/UnitDto.java">
-package vn.quankhu.baove.unit;
-
-public record UnitDto(Long id, String code, String name, String level, Long parentId) {
-    
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/unit/UnitLevel.java">
-package vn.quankhu.baove.unit;
-
-public enum UnitLevel {
-    REGION, REGIMENT, BATTALION, COMPANY, PLATOON
-}
-</file>
-
-<file path="backend/src/main/java/vn/quankhu/baove/unit/UnitRepository.java">
-package vn.quankhu.baove.unit;
-
-import org.springframework.data.jpa.repository.JpaRepository;
-import java.util.List;
-
-
-public interface UnitRepository extends JpaRepository<Unit, Long>{
-    List<Unit> findByActiveTrueOrderByPathAsc();
-}
-</file>
-
-<file path="backend/src/main/resources/db/migration/V2__seed_soldiers.sql">
--- test đăng ký
-INSERT INTO soldiers (full_name, service_number, birth_date, rank, position, unit_id, phone) VALUES
-  ('Nguyen Van An',   'QN001', '2000-01-15', 'Binh nhat',  'Chien sy',    4, '0901111111'),
-  ('Tran Van Binh',   'QN002', '2001-03-20', 'Binh nhi',   'Chien sy',    4, '0902222222'),
-  ('Le Hoang Cuong',  'QN003', '1999-07-08', 'Ha si',      'Tieu doi truong', 4, '0903333333'),
-  ('Pham Duc Dung',   'QN004', '2000-11-02', 'Binh nhat',  'Chien sy',    5, '0904444444'),
-  ('Hoang Van Em',    'QN005', '2002-05-25', 'Binh nhi',   'Chien sy',    5, '0905555555'),
-  ('Vu Thi Phuong',   'QN006', '2001-09-12', 'Binh nhat',  'Y ta',        5, '0906666666');
-</file>
-
-<file path="scripts/test-registration.ps1">
+<file path="scripts/test-cb1-blocklist.ps1">
 $ErrorActionPreference = "Stop"
 $api = "http://localhost:8080"
 
-Write-Host "1) Lay danh sach don vi..." -ForegroundColor Cyan
-$units = Invoke-RestMethod "$api/api/public/units"
-$units | Format-Table -AutoSize
-
-Write-Host "`n2) QN dang ky (QN001 - dung trong quan so)..." -ForegroundColor Cyan
-$regBody = @{
-    fullName = "Nguyen Van An"
-    serviceNumber = "QN001"
-    birthDate = "2000-01-15"
-    rank = "Binh nhat"
-    position = "Chien sy"
-    unitId = 4
-    phone = "0901111111"
-    deviceBrand = "Samsung"
-    deviceModel = "Galaxy A54"
-    androidVersion = "14"
-    androidId = "abc123def456"
-    imei = "123456789012345"
-    appVersion = "1.0.0"
-} | ConvertTo-Json
-$reg1 = Invoke-RestMethod "$api/api/public/registrations" -Method Post `
-    -ContentType "application/json" -Body $regBody
-$reg1 | ConvertTo-Json
-
-$machineCode1 = $reg1.machineCode
-Write-Host "`n   => registrationId=$($reg1.registrationId), status=$($reg1.status), rosterMatch=$($reg1.rosterMatch)"
-
-Write-Host "`n3) QN dang ky (QN999 - KHONG co trong quan so)..." -ForegroundColor Cyan
-$badBody = @{
-    fullName = "Nguoi La"
-    serviceNumber = "QN999"
-    unitId = 4
-    deviceBrand = "Xiaomi"
-    deviceModel = "Redmi Note 12"
-} | ConvertTo-Json
-$reg2 = Invoke-RestMethod "$api/api/public/registrations" -Method Post `
-    -ContentType "application/json" -Body $badBody
-Write-Host "   => registrationId=$($reg2.registrationId), status=$($reg2.status), rosterMatch=$($reg2.rosterMatch)"
-
-Write-Host "`n4) QN check status..." -ForegroundColor Cyan
-$status = Invoke-RestMethod "$api/api/public/registrations/status/$machineCode1"
-Write-Host "   => $($status.status) : $($status.message)"
-
-Write-Host "`n5) Login cb1_demo..." -ForegroundColor Cyan
+Write-Host "1) Login cb1_demo..." -ForegroundColor Cyan
 $login = Invoke-RestMethod "$api/api/auth/login" -Method Post `
     -ContentType "application/json" `
     -Body (@{ username="cb1_demo"; password="Admin@12345" } | ConvertTo-Json)
+Write-Host "   sessionToken = $($login.sessionToken)"
+Write-Host "   devOtpCode   = $($login.devOtpCode)"
+
+Write-Host "`n2) Verify OTP..." -ForegroundColor Cyan
 $v = Invoke-RestMethod "$api/api/auth/otp" -Method Post `
     -ContentType "application/json" `
     -Body (@{ sessionToken=$login.sessionToken; otp=$login.devOtpCode } | ConvertTo-Json)
+Write-Host "   role = $($v.role)"
 $jwt = $v.accessToken
-Write-Host "   => role=$($v.role)"
+$h = @{ Authorization = "Bearer $jwt" }
 
-Write-Host "`n6) CB1 xem danh sach pending..." -ForegroundColor Cyan
-$headers = @{ Authorization = "Bearer $jwt" }
-$list = Invoke-RestMethod "$api/api/cb1/registrations?status=PENDING" -Headers $headers
-$list | Format-Table -AutoSize
+Write-Host "`n3) Xac nhan JWT hoat dong - /api/auth/me..." -ForegroundColor Cyan
+$me = Invoke-RestMethod "$api/api/auth/me" -Headers $h
+Write-Host "   -> $($me.username) / $($me.role) / unitId=$($me.unitId)"
 
-Write-Host "`n7) CB1 duyet reg1..." -ForegroundColor Cyan
-$approved = Invoke-RestMethod "$api/api/cb1/registrations/$($reg1.registrationId)/approve" `
-    -Method Post -Headers $headers
-Write-Host "   => $($approved.status)"
+Write-Host "`n4) CB1 xem proposals..." -ForegroundColor Cyan
+$proposals = Invoke-RestMethod "$api/api/cb1/blocklist/proposals" -Headers $h
+Write-Host "   So proposals: $($proposals.Count)"
+$proposals | Format-Table -AutoSize
 
-Write-Host "`n8) QN check status lai..." -ForegroundColor Cyan
-$status2 = Invoke-RestMethod "$api/api/public/registrations/status/$machineCode1"
-Write-Host "   => $($status2.status) : $($status2.message)"
+Write-Host "`n5) CB1 propose domain moi..." -ForegroundColor Cyan
+$propose = Invoke-RestMethod "$api/api/cb1/blocklist/propose" -Method Post `
+    -Headers $h -ContentType "application/json" `
+    -Body (@{ domain="test-casino.vn"; category="GAMBLING"; note="Test tu CB1" } | ConvertTo-Json)
+Write-Host "   id=$($propose.id) domain=$($propose.domain) status=$($propose.status)"
 
-Write-Host "`n9) CB1 reject reg2..." -ForegroundColor Cyan
-$rejected = Invoke-RestMethod "$api/api/cb1/registrations/$($reg2.registrationId)/reject" `
-    -Method Post -Headers $headers `
+Write-Host "`n6) CB1 KHONG duoc goi endpoint admin (mong doi 403)..." -ForegroundColor Cyan
+try {
+    Invoke-RestMethod "$api/api/admin/blocklist/proposals" -Headers $h
+    Write-Host "   LOI: CB1 goi duoc admin endpoint!" -ForegroundColor Red
+    exit 1
+} catch {
+    Write-Host "   OK: bi tu choi ($($_.Exception.Response.StatusCode.value__))" -ForegroundColor Green
+}
+
+Write-Host "`n7) Admin duyet proposal..." -ForegroundColor Cyan
+$la = Invoke-RestMethod "$api/api/auth/login" -Method Post `
     -ContentType "application/json" `
-    -Body (@{ reason="Khong co trong quan so" } | ConvertTo-Json)
-Write-Host "   => $($rejected.status)"
+    -Body (@{ username="admin"; password="Admin@12345" } | ConvertTo-Json)
+$va = Invoke-RestMethod "$api/api/auth/otp" -Method Post `
+    -ContentType "application/json" `
+    -Body (@{ sessionToken=$la.sessionToken; otp=$la.devOtpCode } | ConvertTo-Json)
+$hAdmin = @{ Authorization = "Bearer $($va.accessToken)" }
+
+$approved = Invoke-RestMethod "$api/api/admin/blocklist/$($propose.id)/approve" -Method Post -Headers $hAdmin
+Write-Host "   status=$($approved.status), versionAdded=$($approved.versionAdded)"
+
+Write-Host "`n8) Kiem tra blocklist public version moi..." -ForegroundColor Cyan
+$bl = Invoke-RestMethod "$api/api/public/blocklist"
+Write-Host "   version=$($bl.version), totalDomains=$($bl.domains.Count)"
 
 Write-Host "`n==> TAT CA OK" -ForegroundColor Green
+</file>
+
+<file path="scripts/test-cb1-get-proposals.ps1">
+Invoke-RestMethod "http://localhost:8080/api/cb1/blocklist/proposals" -Headers $h | Format-Table -AutoSize
+</file>
+
+<file path="scripts/test-cb1-propose.ps1">
+# Login cb1_demo
+$l = Invoke-RestMethod "http://localhost:8080/api/auth/login" -Method Post -ContentType "application/json" `
+    -Body (@{ username="cb1_demo"; password="Admin@12345" } | ConvertTo-Json)
+$v = Invoke-RestMethod "http://localhost:8080/api/auth/otp" -Method Post -ContentType "application/json" `
+    -Body (@{ sessionToken=$l.sessionToken; otp=$l.devOtpCode } | ConvertTo-Json)
+$jwt = $v.accessToken
+$h = @{ Authorization = "Bearer $jwt" }
+
+# Propose domain mới
+$propose = Invoke-RestMethod "http://localhost:8080/api/cb1/blocklist/propose" -Method Post `
+    -Headers $h -ContentType "application/json" `
+    -Body (@{ domain="new-casino.vn"; category="GAMBLING"; note="Trang cờ bạc mới" } | ConvertTo-Json)
+$propose | ConvertTo-Json
+</file>
+
+<file path="scripts/test-public-blocklist.ps1">
+$bl = Invoke-RestMethod "http://localhost:8080/api/public/blocklist"
+Write-Host "Version: $($bl.version)"
+Write-Host "Total domains: $($bl.domains.Count)"
+$bl.domains | Format-Table -AutoSize
 </file>
 
 <file path="android/app/src/androidTest/java/vn/quankhu/baove/app/ExampleInstrumentedTest.java">
@@ -2495,6 +2092,133 @@ public class DevPasswordSeeder {
 }
 </file>
 
+<file path="backend/src/main/java/vn/quankhu/baove/config/WebMvcConfig.java">
+package vn.quankhu.baove.config;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.nio.file.Paths;
+
+@Configuration
+public class WebMvcConfig implements WebMvcConfigurer {
+
+    @Value("${app.upload.dir:uploads}")
+    private String uploadDir;
+
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        String absPath = Paths.get(uploadDir).toAbsolutePath().toString();
+        registry.addResourceHandler("/uploads/**")
+                .addResourceLocations("file:" + absPath + "/");
+    }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/device/Device.java">
+package vn.quankhu.baove.device;
+
+import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import java.time.Instant;
+
+@Entity
+@Table(name = "devices")
+public class Device {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "soldier_id", nullable = false)
+    private Long soldierId;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "platform_type")
+    private PlatformType platform = PlatformType.ANDROID;
+
+    private String brand;
+    private String model;
+
+    @Column(name = "android_version")
+    private String androidVersion;
+
+    @Column(name = "android_id")
+    private String androidId;
+
+    private String imei;
+
+    @Column(name = "machine_code", nullable = false, unique = true, length = 100)
+    private String machineCode;
+
+    @Column(name = "qr_signature", length = 255)
+    private String qrSignature;
+
+    @Column(name = "qr_signature_issued_at")
+    private Instant qrSignatureIssuedAt;
+
+    @Column(name = "app_version")
+    private String appVersion;
+
+    @Column(name = "last_seen_at")
+    private Instant lastSeenAt;
+
+    @Column(nullable = false)
+    private boolean active = true;
+
+    @Column(name = "created_at", insertable = false, updatable = false)
+    private Instant createdAt;
+
+    // getters
+    public Long getId() { return id; }
+    public Long getSoldierId() { return soldierId; }
+    public PlatformType getPlatform() { return platform; }
+    public String getBrand() { return brand; }
+    public String getModel() { return model; }
+    public String getAndroidVersion() { return androidVersion; }
+    public String getAndroidId() { return androidId; }
+    public String getImei() { return imei; }
+    public String getMachineCode() { return machineCode; }
+    public String getQrSignature() { return qrSignature; }
+    public Instant getQrSignatureIssuedAt() { return qrSignatureIssuedAt; }
+    public boolean isActive() { return active; }
+
+    // setters
+    public void setSoldierId(Long soldierId) { this.soldierId = soldierId; }
+    public void setPlatform(PlatformType platform) { this.platform = platform; }
+    public void setBrand(String brand) { this.brand = brand; }
+    public void setModel(String model) { this.model = model; }
+    public void setAndroidVersion(String androidVersion) { this.androidVersion = androidVersion; }
+    public void setAndroidId(String androidId) { this.androidId = androidId; }
+    public void setImei(String imei) { this.imei = imei; }
+    public void setMachineCode(String machineCode) { this.machineCode = machineCode; }
+    public void setQrSignature(String qrSignature) { this.qrSignature = qrSignature; }
+    public void setQrSignatureIssuedAt(Instant t) { this.qrSignatureIssuedAt = t; }
+    public void setAppVersion(String appVersion) { this.appVersion = appVersion; }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/device/DeviceRepository.java">
+package vn.quankhu.baove.device;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+
+public interface DeviceRepository extends JpaRepository<Device, Long> {
+    Optional<Device> findByMachineCode(String machineCode);
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/device/PlatformType.java">
+package vn.quankhu.baove.device;
+
+public enum PlatformType {
+    ANDROID, IOS
+}
+</file>
+
 <file path="backend/src/main/java/vn/quankhu/baove/officer/Officer.java">
 package vn.quankhu.baove.officer;
 
@@ -2706,14 +2430,6 @@ public interface OfficerSessionRepository extends JpaRepository<OfficerSession, 
 }
 </file>
 
-<file path="backend/src/main/java/vn/quankhu/baove/officer/OfficerStatus.java">
-package vn.quankhu.baove.officer;
-
-public enum OfficerStatus {
-    ACTIVE, LOCKER, DISABLE
-}
-</file>
-
 <file path="backend/src/main/java/vn/quankhu/baove/officer/SessionState.java">
 package vn.quankhu.baove.officer;
 
@@ -2727,6 +2443,723 @@ package vn.quankhu.baove.officer;
 
 public enum UserRole {
     QN, CB1, CB2, QT
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/registration/dto/ApproveRejectRequest.java">
+package vn.quankhu.baove.registration.dto;
+
+public record ApproveRejectRequest(String reason) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/registration/dto/RegisterRequest.java">
+package vn.quankhu.baove.registration.dto;
+
+public record RegisterRequest(
+        // Soldier (A-02)
+        String fullName,
+        String serviceNumber,
+        String birthDate,        // ISO "yyyy-MM-dd"
+        String rank,
+        String position,
+        Long unitId,
+        String phone,
+        // Device (A-03)
+        String deviceBrand,
+        String deviceModel,
+        String androidVersion,
+        String androidId,
+        String imei,
+        String appVersion,
+        // Photo optional: data URL hoặc base64 thuần
+        String photoBase64
+) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/registration/dto/RegisterResponse.java">
+package vn.quankhu.baove.registration.dto;
+
+public record RegisterResponse(
+        Long registrationId,
+        String status,
+        boolean rosterMatch,
+        String machineCode,
+        String qrSignature,
+        String photoUrl,
+        String message
+) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/registration/dto/RegistrationListItem.java">
+package vn.quankhu.baove.registration.dto;
+
+import java.time.Instant;
+
+public record RegistrationListItem(
+        Long id,
+        String soldierName,
+        String serviceNumber,
+        String unitName,
+        String deviceModel,
+        String status,
+        boolean rosterMatch,
+        Instant createdAt,
+        String photoUrl
+) {}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/registration/OfficerRegistrationController.java">
+package vn.quankhu.baove.registration;
+
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import vn.quankhu.baove.registration.dto.ApproveRejectRequest;
+import vn.quankhu.baove.registration.dto.RegistrationListItem;
+
+import java.util.List;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+
+
+
+@RestController 
+@RequestMapping("/api/cb1/registrations")
+public class OfficerRegistrationController {
+    private final RegistrationService service;
+
+    public OfficerRegistrationController(RegistrationService service){
+        this.service = service;
+    }
+
+    @GetMapping
+    public List<RegistrationListItem> list(Authentication auth, @RequestParam(required = false) String status) {
+        Long officerId = Long.parseLong(auth.getName());
+        return service.listForOfficer(officerId, status);
+    }
+
+    @PostMapping("/{id}/approve")
+    public RegistrationListItem approve(@PathVariable("id") Long id, Authentication auth) {
+        Long officerId = Long.parseLong(auth.getName());
+        return service.approve(id, officerId);
+    }
+
+    @PostMapping("/{id}/reject")
+    public RegistrationListItem reject(@PathVariable("id") Long id, @RequestBody(required = false) ApproveRejectRequest body, Authentication auth) {
+        Long officerId = Long.parseLong(auth.getName());
+        String reason = body != null ? body.reason() : null;
+        return service.reject(id, officerId, reason);
+    }
+    
+    
+    
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/registration/PublicRegistrationController.java">
+package vn.quankhu.baove.registration;
+
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import vn.quankhu.baove.registration.dto.RegisterRequest;
+import vn.quankhu.baove.registration.dto.RegisterResponse;
+
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+
+@RestController 
+@RequestMapping("/api/public/registrations")
+public class PublicRegistrationController {
+    private final RegistrationService service;
+
+    public PublicRegistrationController(RegistrationService service){
+        this.service = service;
+    }
+
+    @PostMapping
+    public RegisterResponse register(@RequestBody RegisterRequest req) {
+        return service.register(req);
+    }
+
+    @GetMapping("/status/{machineCode}")
+    public RegisterResponse status(@PathVariable("machineCode") String machineCode) {
+        return service.checkStatus(machineCode);
+    }
+    
+    
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/registration/Registration.java">
+package vn.quankhu.baove.registration;
+
+import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import java.time.Instant;
+
+@Entity
+@Table(name = "registrations")
+public class Registration {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "soldier_id", nullable = false)
+    private Long soldierId;
+
+    @Column(name = "device_id", nullable = false)
+    private Long deviceId;
+
+    @Column(name = "photo_url", length = 500)
+    private String photoUrl;
+
+    @Column(name = "roster_match", nullable = false)
+    private boolean rosterMatch = false;
+
+    @Column(name = "roster_mismatch_note", length = 500)
+    private String rosterMismatchNote;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "registration_status")
+    private RegistrationStatus status = RegistrationStatus.PENDING;
+
+    @Column(name = "reject_reason", length = 500)
+    private String rejectReason;
+
+    @Column(name = "approved_by")
+    private Long approvedBy;
+
+    @Column(name = "approved_at")
+    private Instant approvedAt;
+
+    @Column(name = "created_at", insertable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", insertable = false, updatable = false)
+    private Instant updatedAt;
+
+    // getters / setters
+    public Long getId() { return id; }
+    public Long getSoldierId() { return soldierId; }
+    public void setSoldierId(Long soldierId) { this.soldierId = soldierId; }
+    public Long getDeviceId() { return deviceId; }
+    public void setDeviceId(Long deviceId) { this.deviceId = deviceId; }
+    public String getPhotoUrl() { return photoUrl; }
+    public void setPhotoUrl(String photoUrl) { this.photoUrl = photoUrl; }
+    public boolean isRosterMatch() { return rosterMatch; }
+    public void setRosterMatch(boolean rosterMatch) { this.rosterMatch = rosterMatch; }
+    public String getRosterMismatchNote() { return rosterMismatchNote; }
+    public void setRosterMismatchNote(String v) { this.rosterMismatchNote = v; }
+    public RegistrationStatus getStatus() { return status; }
+    public void setStatus(RegistrationStatus status) { this.status = status; }
+    public String getRejectReason() { return rejectReason; }
+    public void setRejectReason(String rejectReason) { this.rejectReason = rejectReason; }
+    public Long getApprovedBy() { return approvedBy; }
+    public void setApprovedBy(Long approvedBy) { this.approvedBy = approvedBy; }
+    public Instant getApprovedAt() { return approvedAt; }
+    public void setApprovedAt(Instant approvedAt) { this.approvedAt = approvedAt; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/registration/RegistrationRepository.java">
+package vn.quankhu.baove.registration;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List;
+import java.util.Optional;
+
+public interface RegistrationRepository extends JpaRepository<Registration, Long> {
+    List<Registration> findByStatusOrderByCreatedAtDesc(RegistrationStatus status);
+    List<Registration> findTop100ByOrderByCreatedAtDesc();
+    Optional<Registration> findByDeviceId(Long deviceId);
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/registration/RegistrationService.java">
+package vn.quankhu.baove.registration;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import vn.quankhu.baove.device.Device;
+import vn.quankhu.baove.device.DeviceRepository;
+import vn.quankhu.baove.device.PlatformType;
+import vn.quankhu.baove.officer.Officer;
+import vn.quankhu.baove.officer.OfficerRepository;
+import vn.quankhu.baove.registration.dto.RegisterRequest;
+import vn.quankhu.baove.registration.dto.RegisterResponse;
+import vn.quankhu.baove.registration.dto.RegistrationListItem;
+import vn.quankhu.baove.soldier.Soldier;
+import vn.quankhu.baove.soldier.SoldierRepository;
+import vn.quankhu.baove.unit.Unit;
+import vn.quankhu.baove.unit.UnitRepository;
+
+@Service 
+public class RegistrationService {
+    
+    private static final Logger log = LoggerFactory.getLogger(RegistrationService.class);
+    
+    private final SoldierRepository soldierRepo;
+    private final DeviceRepository deviceRepo;
+    private final RegistrationRepository registrationRepo;
+    private final UnitRepository unitRepo;
+    private final OfficerRepository officerRepo;
+
+    @Value("${app.device.machine-code-secret}")
+    private String machineCodeSecret;
+
+    @Value("${app.upload.dir:uploads}")
+    private String uploadDir;
+
+    public RegistrationService(SoldierRepository soldierRepo, DeviceRepository deviceRepo, RegistrationRepository registrationRepo, UnitRepository unitRepository, OfficerRepository officerRepo){
+        this.soldierRepo = soldierRepo;
+        this.deviceRepo = deviceRepo;
+        this.registrationRepo = registrationRepo;
+        this.unitRepo = unitRepository;
+        this.officerRepo = officerRepo;
+    }
+
+    @Transactional
+    public RegisterResponse register(RegisterRequest req){
+        validate(req);
+
+        Optional<Soldier> found = soldierRepo.findByServiceNumber(req.serviceNumber());
+        boolean rosterMatch = false;
+        String mismatchNote = null;
+        Soldier soldier = null;
+
+        if(found.isEmpty())
+            mismatchNote = "Số hiệu '" + req.serviceNumber() + "' không có trong quân số";
+        else{
+            soldier = found.get();
+            boolean nameOk = soldier.getFullName().equalsIgnoreCase(req.fullName());
+            boolean dobOk = true;
+            if(req.birthDate() != null && soldier.getBirthDate() != null)
+                dobOk = soldier.getBirthDate().toString().equals(req.birthDate());
+            if(nameOk && dobOk)
+                rosterMatch = true;
+            else
+                mismatchNote = "Thông tin không khớp quân số (Họ tên hoặc ngày sinh)";
+        }
+
+        if(found.isEmpty()){
+            soldier = new Soldier();
+            soldier.setFullName(req.fullName());
+            soldier.setServiceNumber(req.serviceNumber());
+            if(req.birthDate() != null){
+                try {
+                    soldier.setBirthDate(LocalDate.parse(req.birthDate()));
+                } catch (DateTimeParseException ignored) {
+                }
+            }
+            soldier.setRank(req.rank());
+            soldier.setPosition(req.position());
+            soldier.setUnitId(req.unitId());
+            soldier.setPhone(req.phone());
+            soldier = soldierRepo.save(soldier);
+        }
+
+        String machineCode = UUID.randomUUID().toString();
+        String qrSignature = hmacSha256(machineCode);
+
+        Device device = new Device();
+        device.setSoldierId(soldier.getId());
+        device.setPlatform(PlatformType.ANDROID);
+        device.setBrand(req.deviceBrand());
+        device.setModel(req.deviceModel());
+        device.setAndroidVersion(req.androidVersion());
+        device.setAndroidId(req.androidId());
+        device.setImei(req.imei());
+        device.setAppVersion(req.appVersion());
+        device.setMachineCode(machineCode);
+        device.setQrSignature(qrSignature);
+        device.setQrSignatureIssuedAt(Instant.now());
+        device = deviceRepo.save(device);
+
+        String photoUrl = null;
+        if(req.photoBase64() != null && !req.photoBase64().isBlank())
+            photoUrl = savePhoto(req.photoBase64());
+
+        Registration reg = new Registration();
+        reg.setSoldierId(soldier.getId());
+        reg.setDeviceId(device.getId());
+        reg.setPhotoUrl(photoUrl);
+        reg.setRosterMatch(rosterMatch);
+        reg.setRosterMismatchNote(mismatchNote);
+        reg.setStatus(rosterMatch ? RegistrationStatus.PENDING : RegistrationStatus.ROSTER_MISMATCH);
+        reg = registrationRepo.save(reg);
+
+        log.info("[REGISTER] id={} user={} status={} rosterMatch={}", reg.getId(), req.fullName(), reg.getStatus(), rosterMatch);
+        return new RegisterResponse(
+                reg.getId(),
+                reg.getStatus().name(),
+                rosterMatch,
+                machineCode,
+                qrSignature,
+                photoUrl,
+                rosterMatch
+                    ? "Đăng ký thành công, chờ cán bộ đại đội duyệt"
+                    : "Đăng ký đã ghi nhận nhưng không khớp quân số. Cán bộ sẽ kiểm tra."
+        );
+    }
+
+    public RegisterResponse checkStatus(String machineCode) {
+        Device d = deviceRepo.findByMachineCode(machineCode)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Machine code không tồn tại"));
+
+        Registration found = registrationRepo.findByDeviceId(d.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chưa có đăng ký"));
+
+        return new RegisterResponse(
+                found.getId(),
+                found.getStatus().name(),
+                found.isRosterMatch(),
+                d.getMachineCode(),
+                d.getQrSignature(),
+                found.getPhotoUrl(),
+                switch (found.getStatus()) {
+                    case PENDING -> "Đang chờ duyệt";
+                    case APPROVED -> "Đã được duyệt";
+                    case REJECTED -> "Bị từ chối: " + (found.getRejectReason() == null ? "" : found.getRejectReason());
+                    case ROSTER_MISMATCH -> "Chờ cán bộ xác minh quân số";
+                }
+        );
+    }
+
+    public List<RegistrationListItem> listForOfficer(Long officerId, String statusFilter){
+        Officer officer = officerRepo.findById(officerId).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Officer không tồn tại"));
+
+        Set<Long> allowedUnitIds = resolveAllowedUnits(officer);
+
+        List<Registration> regs;
+        if(statusFilter == null || statusFilter.isBlank())
+            regs = registrationRepo.findTop100ByOrderByCreatedAtDesc();
+        else {
+            RegistrationStatus status = RegistrationStatus.valueOf(statusFilter.toUpperCase());
+            regs = registrationRepo.findByStatusOrderByCreatedAtDesc(status);
+        }
+
+        List<RegistrationListItem> result = new ArrayList<>();
+        for(Registration r : regs) {
+            Soldier s = soldierRepo.findById(r.getSoldierId()).orElse(null);
+            if(s == null) continue;
+            if(!allowedUnitIds.contains(s.getUnitId())) continue;
+
+            Unit u = unitRepo.findById(s.getUnitId()).orElse(null);
+            Device d = deviceRepo.findById(r.getDeviceId()).orElse(null);
+
+            result.add(new RegistrationListItem(r.getId(), s.getFullName(), s.getServiceNumber(), u != null ? u.getName() : "", d != null ? (d.getBrand() + " " + d.getModel()) : "", r.getStatus().name(), r.isRosterMatch(), r.getCreatedAt(), r.getPhotoUrl()));
+        }
+        return result;
+    }
+
+    @Transactional
+    public RegistrationListItem approve(Long regId, Long officerId){
+        Registration r = registrationRepo.findById(regId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Registration không tồn tại"));
+        if(r.getStatus() == RegistrationStatus.APPROVED)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Đã được duyệt rồi");
+        r.setStatus(RegistrationStatus.APPROVED);
+        r.setApprovedBy(officerId);
+        r.setApprovedAt(Instant.now());
+        r.setRejectReason(null);
+        registrationRepo.save(r);
+        log.info("[APPROVE] reg={} by officer={}", regId, officerId);
+        return toListItem(r);
+    }
+
+    @Transactional
+    public RegistrationListItem reject(Long regId, Long officerId, String reason){
+        Registration r = registrationRepo.findById(regId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Registration không tồn tại"));
+        r.setStatus(RegistrationStatus.REJECTED);
+        r.setApprovedBy(officerId);
+        r.setApprovedAt(Instant.now());
+        r.setRejectReason(reason == null || reason.isBlank() ? "Không có lý do cụ thể" : reason);
+        registrationRepo.save(r);
+        log.info("[REJECT] reg={} by officer={} reason={}", regId, officerId, reason);
+        return toListItem(r);
+    }
+
+    private RegistrationListItem toListItem(Registration r) {
+        Soldier s = soldierRepo.findById(r.getSoldierId()).orElse(null);
+        Unit u = s != null ? unitRepo.findById(s.getUnitId()).orElse(null) : null;
+        Device d = deviceRepo.findById(r.getDeviceId()).orElse(null);
+        return new RegistrationListItem(r.getId(), s != null ? s.getFullName() : "", s != null ? s.getServiceNumber() : "", u != null ? u.getName() : "", d != null ? (d.getBrand() + " " + d.getModel()) : "", r.getStatus().name(), r.isRosterMatch(), r.getCreatedAt(), r.getPhotoUrl());
+    }
+
+    private Set<Long> resolveAllowedUnits(Officer officer) {
+        if(officer.getUnitId() == null)
+            return new HashSet<>(unitRepo.findAll().stream().map(Unit::getId).toList());
+        Unit base = unitRepo.findById(officer.getUnitId()).orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Unit không tồn tại"));
+        String prefix = base.getPath();
+        Set<Long> ids = new HashSet<>();
+        for(Unit u : unitRepo.findByActiveTrueOrderByPathAsc())
+            if(u.getPath() != null && (u.getPath().equals(prefix) || u.getPath().startsWith(prefix + ".")))
+                ids.add(u.getId());
+        return ids;
+    }
+    
+    private void validate(RegisterRequest req) {
+        if (req.fullName() == null || req.fullName().isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu họ tên");
+        if (req.serviceNumber() == null || req.serviceNumber().isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu số hiệu");
+        if (req.unitId() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu đơn vị");
+        if (req.deviceModel() == null || req.deviceModel().isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu model máy");
+    }
+
+    private String savePhoto(String photoBase64) {
+        try {
+            String raw = photoBase64;
+            int comma = photoBase64.indexOf(',');
+            if(comma >= 0) raw = photoBase64.substring(comma + 1);
+
+            byte[] bytes = Base64.getDecoder().decode(raw);
+            if(bytes.length > 5 * 1024 * 1024)
+                throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Ảnh quá 5MB");
+
+            Path dir = Paths.get(uploadDir, "photos");
+            Files.createDirectories(dir);
+            String fileName = UUID.randomUUID() + ".jpg";
+            Files.write(dir.resolve(fileName), bytes);
+            return "/uploads/photos/" + fileName;
+        } catch (ResponseStatusException e){
+            throw e;
+        } catch (Exception e){
+            log.warn("Không lưu được ảnh: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private String hmacSha256(String input) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(machineCodeSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] sig = mac.doFinal(input.getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(sig);
+        } catch (Exception e) {
+            throw new RuntimeException("Không thể tạo chữ ký QR", e);
+        }
+    }
+
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/registration/RegistrationStatus.java">
+package vn.quankhu.baove.registration;
+
+public enum RegistrationStatus {
+    PENDING, ROSTER_MISMATCH, APPROVED, REJECTED
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/soldier/Soldier.java">
+package vn.quankhu.baove.soldier;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+import java.time.LocalDate;
+
+@Entity
+@Table(name = "soldiers")
+public class Soldier {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "full_name", nullable = false)
+    private String fullName;
+
+    @Column(name = "service_number", nullable = false, unique = true, length = 50)
+    private String serviceNumber;
+
+    @Column(name = "birth_date")
+    private LocalDate birthDate;
+
+    private String rank;
+    private String position;
+
+    @Column(name = "unit_id", nullable = false)
+    private Long unitId;
+
+    private String phone;
+
+    @Column(nullable = false)
+    private boolean active = true;
+
+    @Column(name = "created_at", insertable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", insertable = false, updatable = false)
+    private Instant updatedAt;
+
+    // getters
+    public Long       getId()              { return id; }
+    public String     getFullName()        { return fullName; }
+    public String     getServiceNumber()   { return serviceNumber; }
+    public LocalDate  getBirthDate()       { return birthDate; }
+    public String     getRank()            { return rank; }
+    public String     getPosition()        { return position; }
+    public Long       getUnitId()          { return unitId; }
+    public String     getPhone()           { return phone; }
+    public boolean    isActive()           { return active; }
+    public Instant    getCreatedAt()       { return createdAt; }
+    public Instant    getUpdatedAt()       { return updatedAt; }
+
+    // setters
+    public void setFullName(String fullName)          { this.fullName = fullName; }
+    public void setServiceNumber(String serviceNumber){ this.serviceNumber = serviceNumber; }
+    public void setBirthDate(LocalDate birthDate)     { this.birthDate = birthDate; }
+    public void setRank(String rank)                  { this.rank = rank; }
+    public void setPosition(String position)          { this.position = position; }
+    public void setUnitId(Long unitId)                { this.unitId = unitId; }
+    public void setPhone(String phone)                { this.phone = phone; }
+    public void setActive(boolean active)             { this.active = active; }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/soldier/SoldierRepository.java">
+package vn.quankhu.baove.soldier;
+
+import java.util.Optional;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface SoldierRepository extends JpaRepository<Soldier, Long>{
+    Optional<Soldier> findByServiceNumber(String serviceNumber);
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/unit/Unit.java">
+package vn.quankhu.baove.unit;
+
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import jakarta.persistence.*;
+
+@Entity 
+@Table(name = "units")
+public class Unit {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, unique = true, length = 50)
+    private String code;
+
+    @Column(nullable = false)
+    private String name;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    @Column(nullable = false, columnDefinition = "unit_level")
+    private UnitLevel level;
+
+    @Column(name = "parent_id")
+    private Long parentId;
+
+    @Column(length = 500)
+    private String path;
+
+    @Column(nullable = false)
+    private boolean active = true;
+
+    public Long getId() { return id; }
+    public String getCode() { return code; }
+    public String getName() { return name; }
+    public UnitLevel getLevel() { return level; }
+    public Long getParentId() { return parentId; }
+    public String getPath() { return path; }
+    public boolean isActive() { return active; }
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/unit/UnitController.java">
+package vn.quankhu.baove.unit;
+
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.GetMapping;
+
+import java.util.List;
+@RestController 
+@RequestMapping("/api/public/units")
+public class UnitController {
+    private final UnitRepository repo;
+
+    public UnitController(UnitRepository repo){
+        this.repo = repo;
+    }
+
+    @GetMapping
+    public List<UnitDto> List() {
+        return repo.findByActiveTrueOrderByPathAsc().stream().map(u -> new UnitDto(u.getId(), u.getCode(), u.getName(), u.getLevel().name(), u.getParentId())).toList();
+    }
+    
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/unit/UnitDto.java">
+package vn.quankhu.baove.unit;
+
+public record UnitDto(Long id, String code, String name, String level, Long parentId) {
+    
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/unit/UnitLevel.java">
+package vn.quankhu.baove.unit;
+
+public enum UnitLevel {
+    REGION, REGIMENT, BATTALION, COMPANY, PLATOON
+}
+</file>
+
+<file path="backend/src/main/java/vn/quankhu/baove/unit/UnitRepository.java">
+package vn.quankhu.baove.unit;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List;
+
+
+public interface UnitRepository extends JpaRepository<Unit, Long>{
+    List<Unit> findByActiveTrueOrderByPathAsc();
 }
 </file>
 
@@ -3280,6 +3713,37 @@ INSERT INTO block_domains (domain, category, status) VALUES
 
 INSERT INTO blocklist_versions (version, diff_json)
 VALUES (1, '{"added":["example-gambling.vn","example-betting.vn","example-scam.vn","example-drug.vn"],"removed":[]}'::jsonb);
+</file>
+
+<file path="backend/src/main/resources/db/migration/V2__seed_soldiers.sql">
+-- test đăng ký
+INSERT INTO soldiers (full_name, service_number, birth_date, rank, position, unit_id, phone) VALUES
+  ('Nguyen Van An',   'QN001', '2000-01-15', 'Binh nhat',  'Chien sy',    4, '0901111111'),
+  ('Tran Van Binh',   'QN002', '2001-03-20', 'Binh nhi',   'Chien sy',    4, '0902222222'),
+  ('Le Hoang Cuong',  'QN003', '1999-07-08', 'Ha si',      'Tieu doi truong', 4, '0903333333'),
+  ('Pham Duc Dung',   'QN004', '2000-11-02', 'Binh nhat',  'Chien sy',    5, '0904444444'),
+  ('Hoang Van Em',    'QN005', '2002-05-25', 'Binh nhi',   'Chien sy',    5, '0905555555'),
+  ('Vu Thi Phuong',   'QN006', '2001-09-12', 'Binh nhat',  'Y ta',        5, '0906666666');
+</file>
+
+<file path="backend/src/main/resources/db/migration/V3__blocklist_v2.sql">
+-- Seed thêm domains + publish version 2
+INSERT INTO block_domains (domain, category, status, version_added) VALUES
+  ('vn88.com',         'GAMBLING', 'ACTIVE', 2),
+  ('w88.com',          'GAMBLING', 'ACTIVE', 2),
+  ('fb88.com',         'GAMBLING', 'ACTIVE', 2),
+  ('m88.com',          'GAMBLING', 'ACTIVE', 2),
+  ('188bet.com',       'BETTING',  'ACTIVE', 2),
+  ('dafabet.com',      'BETTING',  'ACTIVE', 2),
+  ('fun88.com',        'BETTING',  'ACTIVE', 2),
+  ('123b.com',         'BETTING',  'ACTIVE', 2),
+  ('lua-dao-abc.vn',   'SCAM',     'ACTIVE', 2),
+  ('ma-tuy-xyz.vn',    'DRUG',     'ACTIVE', 2)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO blocklist_versions (version, diff_json) VALUES
+  (2, '{"added":["vn88.com","w88.com","fb88.com","m88.com","188bet.com","dafabet.com","fun88.com","123b.com","lua-dao-abc.vn","ma-tuy-xyz.vn"],"removed":[]}'::jsonb)
+ON CONFLICT (version) DO NOTHING;
 </file>
 
 <file path="backend/Dockerfile">
@@ -3919,63 +4383,6 @@ JWT_SECRET=random_64_ky_tu_khong_doan_duoc_o_day
 TAG=1.0.0
 </file>
 
-<file path="deploy/docker-compose.yml">
-services:
-  db:
-    image: postgres:16.4-alpine
-    container_name: baove-db
-    environment:
-      POSTGRES_DB: ${DB_NAME:-baove}
-      POSTGRES_USER: ${DB_USER:-baove}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-baove_dev}
-    volumes:
-      - db_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-baove}"]
-      interval: 10s
-      retries: 5
-    restart: unless-stopped
-
-  backend:
-    build:
-      context: ../backend
-      dockerfile: Dockerfile
-    image: baove/backend:${TAG:-1.0.0}
-    container_name: baove-backend
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${DB_NAME:-baove}
-      SPRING_DATASOURCE_USERNAME: ${DB_USER:-baove}
-      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-baove_dev}
-      APP_JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-prod-please-32bytes-min}
-      APP_AUTH_EXPOSE_OTP: "true"
-      APP_AUTH_SESSION_TTL_MINUTES: "10"
-      LOGGING_LEVEL_VN_QUANKHU_BAOVE: "DEBUG"
-    ports:
-      - "8080:8080"
-    restart: unless-stopped
-    volumes:
-      - uploads_data:/app/uploads
-
-  web:
-    build:
-      context: ../web-admin
-      dockerfile: Dockerfile
-    image: baove/web-admin:${TAG:-1.0.0}
-    container_name: baove-web
-    depends_on:
-      - backend
-    ports:
-      - "80:80"
-    restart: unless-stopped
-
-volumes:
-  db_data:
-  uploads_data:
-</file>
-
 <file path="scripts/health-check.ps1">
 $ErrorActionPreference = "Stop"
 $api = "http://localhost:8080/api/health"
@@ -3988,6 +4395,87 @@ try {
     Write-Host " FAIL ($($_.Exception.Message))" -ForegroundColor Red
     exit 1
 }
+</file>
+
+<file path="scripts/test-registration.ps1">
+$ErrorActionPreference = "Stop"
+$api = "http://localhost:8080"
+
+Write-Host "1) Lay danh sach don vi..." -ForegroundColor Cyan
+$units = Invoke-RestMethod "$api/api/public/units"
+$units | Format-Table -AutoSize
+
+Write-Host "`n2) QN dang ky (QN001 - dung trong quan so)..." -ForegroundColor Cyan
+$regBody = @{
+    fullName = "Nguyen Van An"
+    serviceNumber = "QN001"
+    birthDate = "2000-01-15"
+    rank = "Binh nhat"
+    position = "Chien sy"
+    unitId = 4
+    phone = "0901111111"
+    deviceBrand = "Samsung"
+    deviceModel = "Galaxy A54"
+    androidVersion = "14"
+    androidId = "abc123def456"
+    imei = "123456789012345"
+    appVersion = "1.0.0"
+} | ConvertTo-Json
+$reg1 = Invoke-RestMethod "$api/api/public/registrations" -Method Post `
+    -ContentType "application/json" -Body $regBody
+$reg1 | ConvertTo-Json
+
+$machineCode1 = $reg1.machineCode
+Write-Host "`n   => registrationId=$($reg1.registrationId), status=$($reg1.status), rosterMatch=$($reg1.rosterMatch)"
+
+Write-Host "`n3) QN dang ky (QN999 - KHONG co trong quan so)..." -ForegroundColor Cyan
+$badBody = @{
+    fullName = "Nguoi La"
+    serviceNumber = "QN999"
+    unitId = 4
+    deviceBrand = "Xiaomi"
+    deviceModel = "Redmi Note 12"
+} | ConvertTo-Json
+$reg2 = Invoke-RestMethod "$api/api/public/registrations" -Method Post `
+    -ContentType "application/json" -Body $badBody
+Write-Host "   => registrationId=$($reg2.registrationId), status=$($reg2.status), rosterMatch=$($reg2.rosterMatch)"
+
+Write-Host "`n4) QN check status..." -ForegroundColor Cyan
+$status = Invoke-RestMethod "$api/api/public/registrations/status/$machineCode1"
+Write-Host "   => $($status.status) : $($status.message)"
+
+Write-Host "`n5) Login cb1_demo..." -ForegroundColor Cyan
+$login = Invoke-RestMethod "$api/api/auth/login" -Method Post `
+    -ContentType "application/json" `
+    -Body (@{ username="cb1_demo"; password="Admin@12345" } | ConvertTo-Json)
+$v = Invoke-RestMethod "$api/api/auth/otp" -Method Post `
+    -ContentType "application/json" `
+    -Body (@{ sessionToken=$login.sessionToken; otp=$login.devOtpCode } | ConvertTo-Json)
+$jwt = $v.accessToken
+Write-Host "   => role=$($v.role)"
+
+Write-Host "`n6) CB1 xem danh sach pending..." -ForegroundColor Cyan
+$headers = @{ Authorization = "Bearer $jwt" }
+$list = Invoke-RestMethod "$api/api/cb1/registrations?status=PENDING" -Headers $headers
+$list | Format-Table -AutoSize
+
+Write-Host "`n7) CB1 duyet reg1..." -ForegroundColor Cyan
+$approved = Invoke-RestMethod "$api/api/cb1/registrations/$($reg1.registrationId)/approve" `
+    -Method Post -Headers $headers
+Write-Host "   => $($approved.status)"
+
+Write-Host "`n8) QN check status lai..." -ForegroundColor Cyan
+$status2 = Invoke-RestMethod "$api/api/public/registrations/status/$machineCode1"
+Write-Host "   => $($status2.status) : $($status2.message)"
+
+Write-Host "`n9) CB1 reject reg2..." -ForegroundColor Cyan
+$rejected = Invoke-RestMethod "$api/api/cb1/registrations/$($reg2.registrationId)/reject" `
+    -Method Post -Headers $headers `
+    -ContentType "application/json" `
+    -Body (@{ reason="Khong co trong quan so" } | ConvertTo-Json)
+Write-Host "   => $($rejected.status)"
+
+Write-Host "`n==> TAT CA OK" -ForegroundColor Green
 </file>
 
 <file path="web-admin/public/favicon.svg">
@@ -4651,6 +5139,127 @@ org.gradle.configuration-cache=true
 org.gradle.java.home=C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.21.10002-hotspot
 </file>
 
+<file path="backend/src/main/java/vn/quankhu/baove/officer/OfficerStatus.java">
+package vn.quankhu.baove.officer;
+
+public enum OfficerStatus {
+    ACTIVE, LOCKED, DISABLE
+}
+</file>
+
+<file path="deploy/docker-compose.yml">
+services:
+  db:
+    image: postgres:16.4-alpine
+    container_name: baove-db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-baove}
+      POSTGRES_USER: ${DB_USER:-baove}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-baove_dev}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-baove}"]
+      interval: 10s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: baove/backend:${TAG:-1.0.0}
+    container_name: baove-backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${DB_NAME:-baove}
+      SPRING_DATASOURCE_USERNAME: ${DB_USER:-baove}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-baove_dev}
+      APP_JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-prod-please-32bytes-min}
+      APP_AUTH_EXPOSE_OTP: "true"
+      APP_AUTH_SESSION_TTL_MINUTES: "10"
+      LOGGING_LEVEL_VN_QUANKHU_BAOVE: "DEBUG"
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    volumes:
+      - uploads_data:/app/uploads
+
+  web:
+    build:
+      context: ../web-admin
+      dockerfile: Dockerfile
+    image: baove/web-admin:${TAG:-1.0.0}
+    container_name: baove-web
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+    restart: unless-stopped
+
+volumes:
+  db_data:
+  uploads_data:
+</file>
+
+<file path=".gitignore">
+# Java / Gradle
+.gradle/
+build/
+target/
+*.class
+*.jar
+!gradle-wrapper.jar
+
+# Android
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+
+# Node
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+
+# Docker
+*.tar
+*.tar.gz
+!deploy/images/.gitkeep
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.suo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+</file>
+
+<file path="README.md">
+# Phần mềm bảo vệ điện thoại quân nhân
+
+## Cấu trúc
+- `android/` – App Android (Java)
+- `backend/` – Spring Boot 3 (Java 17)
+- `web-admin/` – React + Vite (TypeScript)
+- `deploy/` – Docker Compose, Nginx, scripts
+- `docs/` – Tài liệu kỹ thuật, vận hành
+- `scripts/` – Script build và kiểm tra
+
+## Hướng dẫn
+Xem `docs/HUONG-DAN-TRIEN-KHAI.md`
+</file>
+
 <file path="backend/src/main/java/vn/quankhu/baove/SecurityConfig.java">
 package vn.quankhu.baove;
 
@@ -4709,6 +5318,9 @@ public class SecurityConfig {
 <file path="backend/src/main/resources/application.yml">
 server:
   port: 8080
+  error:
+    include-message: always #Tắt khi chạy chính
+    include-binding-errors: always
 
 spring:
   application:
@@ -4754,62 +5366,6 @@ logging:
   level:
     root: INFO
     vn.quankhu.baove: DEBUG
-</file>
-
-<file path=".gitignore">
-# Java / Gradle
-.gradle/
-build/
-target/
-*.class
-*.jar
-!gradle-wrapper.jar
-
-# Android
-local.properties
-*.apk
-*.aab
-*.jks
-*.keystore
-keystore.properties
-
-# Node
-node_modules/
-dist/
-.env
-.env.local
-.env.*.local
-
-# Docker
-*.tar
-*.tar.gz
-!deploy/images/.gitkeep
-
-# IDE
-.idea/
-.vscode/
-*.iml
-*.suo
-
-# OS
-.DS_Store
-Thumbs.db
-desktop.ini
-</file>
-
-<file path="README.md">
-# Phần mềm bảo vệ điện thoại quân nhân
-
-## Cấu trúc
-- `android/` – App Android (Java)
-- `backend/` – Spring Boot 3 (Java 17)
-- `web-admin/` – React + Vite (TypeScript)
-- `deploy/` – Docker Compose, Nginx, scripts
-- `docs/` – Tài liệu kỹ thuật, vận hành
-- `scripts/` – Script build và kiểm tra
-
-## Hướng dẫn
-Xem `docs/HUONG-DAN-TRIEN-KHAI.md`
 </file>
 
 </files>

@@ -1,0 +1,1 @@
+Invoke-RestMethod "http://localhost:8080/api/cb1/blocklist/proposals" -Headers $h | Format-Table -AutoSize
