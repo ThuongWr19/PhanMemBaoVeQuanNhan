@@ -1,0 +1,51 @@
+services:
+  db:
+    image: postgres:16.4-alpine
+    container_name: baove-db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-baove}
+      POSTGRES_USER: ${DB_USER:-baove}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-baove_dev}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-baove}"]
+      interval: 10s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: baove/backend:${TAG:-1.0.0}
+    container_name: baove-backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${DB_NAME:-baove}
+      SPRING_DATASOURCE_USERNAME: ${DB_USER:-baove}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-baove_dev}
+      APP_JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-prod-please-32bytes-min}
+      APP_AUTH_EXPOSE_OTP: "true"
+      APP_AUTH_SESSION_TTL_MINUTES: "10"
+      LOGGING_LEVEL_VN_QUANKHU_BAOVE: "DEBUG"
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../web-admin
+      dockerfile: Dockerfile
+    image: baove/web-admin:${TAG:-1.0.0}
+    container_name: baove-web
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+    restart: unless-stopped
+
+volumes:
+  db_data:

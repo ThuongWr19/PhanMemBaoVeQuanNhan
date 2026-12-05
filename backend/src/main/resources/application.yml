@@ -21,6 +21,10 @@ app:
   jwt:
     secret: dev-secret-change-in-prod-please-32bytes-min
     expire-minutes: 120
+  auth:
+    otp-required: true
+    expose-otp: true # CHỈ DEV - trả OTP trong response để test
+    session-ttl-minutes: 10
   weekend:
     start-day: SATURDAY
     end-day: SUNDAY
