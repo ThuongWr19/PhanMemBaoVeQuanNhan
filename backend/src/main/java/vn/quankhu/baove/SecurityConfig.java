@@ -34,6 +34,7 @@ public class SecurityConfig {
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/auth/login")).permitAll()
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/auth/otp")).permitAll()
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/error")).permitAll()
+                .requestMatchers(AntPathRequestMatcher.antMatcher("/api/public/**")).permitAll()
 
                 //Role-based
                 .requestMatchers(AntPathRequestMatcher.antMatcher("/api/admin/**")).hasRole("QT")

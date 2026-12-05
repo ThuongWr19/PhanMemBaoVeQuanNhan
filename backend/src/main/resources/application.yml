@@ -1,5 +1,8 @@
 server:
   port: 8080
+  error:
+    include-message: always #Tắt khi chạy chính
+    include-binding-errors: always
 
 spring:
   application:
@@ -10,7 +13,7 @@ spring:
     password: baove_dev
   jpa:
     hibernate:
-      ddl-auto: validate
+      ddl-auto: none
     open-in-view: false
   flyway:
     enabled: true
@@ -25,6 +28,10 @@ app:
     otp-required: true
     expose-otp: true # CHỈ DEV - trả OTP trong response để test
     session-ttl-minutes: 10
+  device:
+    machine-code-secret: 2gTSsgZiFHCm6DKFaUAEVRy6wwn9WPROD9kXiyDI4C1
+  upload:
+    dir: uploads
   weekend:
     start-day: SATURDAY
     end-day: SUNDAY
