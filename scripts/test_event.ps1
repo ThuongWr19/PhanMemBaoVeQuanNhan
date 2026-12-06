@@ -1,46 +1,48 @@
-# scripts\test_event.ps1
-$ErrorActionPreference = "Stop"
-$api = "http://localhost:8080"
+# scripts/test_event.ps1
+# Mục đích: Giả lập app gửi Event vi phạm lên Backend để test luồng tạo Alert & WebSocket
 
-Write-Host "1) Lay device tu DOCKER DB..." -ForegroundColor Cyan
-$row = (docker exec baove-db psql -U baove -d baove -t -A -F '|' -c "SELECT machine_code, qr_signature FROM devices WHERE active = true ORDER BY id DESC LIMIT 1;").Trim()
-if (-not $row) { throw "Khong co device active trong Docker DB. Chay .\seed-device.ps1 truoc." }
+$BaseUrl = "http://localhost:8080"
 
-$parts = $row.Split('|')
-$machineCode = $parts[0].Trim()
-$qrSig = $parts[1].Trim()
-Write-Host "   machineCode = $machineCode" -ForegroundColor Gray
-Write-Host "   qrSig       = $qrSig" -ForegroundColor Gray
+# LƯU Ý QUAN TRỌNG: 
+# 1. Lấy 1 machine_code bất kỳ đang có trong bảng devices của Docker
+# 2. Lấy qr_signature tương ứng của máy đó (chạy lệnh SQL trong Docker: SELECT machine_code, qr_signature FROM devices;)
+$MachineCode = "beeb7cbd-b7c1-4233-9f40-e79613c842cf" 
+$QrSignature = "RCez4lTWoC-ofuBkRJeeJ0y_5r7SQ3iVEhYKRRiYoFE" # <-- BẠN CẦN THAY BẰNG QR_SIGNATURE THẬT
 
-Write-Host "`n2) Gui event RED..." -ForegroundColor Cyan
-$body = @{
-    machineCode = $machineCode
-    qrSignature = $qrSig
-    events = @(
-        @{
-            eventCode = "test-evt-" + (Get-Random)
-            eventType = "DELIBERATE_ACCESS"
-            severity = "RED"
-            domain = "vn88.com"
-            category = "GAMBLING"
-            occurredAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-            detail = '{"test":true}'
-        }
-    )
-} | ConvertTo-Json -Depth 5
+# Sinh mã event ngẫu nhiên để không bị lỗi duplicated
+$RandomEventCode = [guid]::NewGuid().ToString()
 
-try {
-    $resp = Invoke-RestMethod "$api/api/public/events" -Method Post -ContentType "application/json" -Body $body
-    Write-Host "   => received=$($resp.received) accepted=$($resp.accepted) dup=$($resp.duplicated)" -ForegroundColor Green
-} catch {
-    $ex = $_.Exception
-    Write-Host "   HTTP LOI: $($ex.Response.StatusCode)" -ForegroundColor Red
-    try {
-        $r = New-Object System.IO.StreamReader($ex.Response.GetResponseStream())
-        Write-Host "   Body: $($r.ReadToEnd())" -ForegroundColor Red
-    } catch {}
-    throw
+# Tạo dữ liệu Event vi phạm (Cố tình truy cập - Cảnh báo đỏ)
+$EventItem = @{
+    eventCode  = $RandomEventCode
+    eventType  = "DELIBERATE_ACCESS"
+    severity   = "RED"
+    domain     = "facebook.com"
+    category   = "SCAM"
+    occurredAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    detail     = '{"via":"test_script", "note":"Co tinh vao lai trong 2 phut"}'
 }
 
-Write-Host "`n3) Xem log backend..." -ForegroundColor Cyan
-docker logs baove-backend --tail 10 | Select-String "EVENT INGEST|WS PUSH"
+$Body = @{
+    machineCode = $MachineCode
+    qrSignature = $QrSignature
+    events      = @($EventItem)
+} | ConvertTo-Json -Depth 5
+
+Write-Host "Dang gui Event vi phạm (DELIBERATE_ACCESS) cho thiet bi: $MachineCode ..." -ForegroundColor Cyan
+
+try {
+    # Gọi API /events
+    $Response = Invoke-RestMethod -Uri "$BaseUrl/api/public/events" `
+                                  -Method Post `
+                                  -Body $Body `
+                                  -ContentType "application/json"
+    
+    Write-Host "=> Thanh cong! Phan hoi tu Server:" -ForegroundColor Green
+    $Response | Format-List
+    
+    Write-Host "Hay nhin sang tab Web Admin xem co nghe thay tieng Bip va hien Alert khong!" -ForegroundColor Yellow
+} catch {
+    Write-Host "=> Loi goi API: $_" -ForegroundColor Red
+    Write-Host "Kiem tra lai: qrSignature co dung voi DB Docker khong?" -ForegroundColor Yellow
+}

@@ -6,6 +6,7 @@ import android.provider.Settings;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -36,6 +37,7 @@ public class RegisterActivity extends AppCompatActivity {
     private Button btnSubmit;
     private ProgressBar progress;
     private TextView tvError;
+    private CheckBox cbAgree;
 
     private final List<UnitDto> units = new ArrayList<>();
     private final List<String> unitLabels = new ArrayList<>();
@@ -65,6 +67,8 @@ public class RegisterActivity extends AppCompatActivity {
         // Auto-fill device info
         etBrand.setText(Build.MANUFACTURER);
         etModel.setText(Build.MODEL);
+
+        cbAgree = findViewById(R.id.cbAgree);
 
         loadUnits();
         btnSubmit.setOnClickListener(v -> submit());
@@ -110,6 +114,11 @@ public class RegisterActivity extends AppCompatActivity {
 
     private void submit() {
         tvError.setVisibility(View.GONE);
+
+        if(!cbAgree.isChecked()){
+            showError("Bạn phải đồng ý với quy chế để tiếp tục");
+            return;
+        }
 
         String fullName = text(etFullName);
         String serviceNumber = text(etServiceNumber);

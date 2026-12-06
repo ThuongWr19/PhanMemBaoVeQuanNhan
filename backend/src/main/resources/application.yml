@@ -37,6 +37,9 @@ app:
     end-day: SUNDAY
   heartbeat:
     interval-seconds: 300
+  alert:
+    heartbeat-threshold-min: 1
+    escalate-threshold-min: 2
 
 management:
   endpoints:

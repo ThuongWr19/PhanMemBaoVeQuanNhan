@@ -8,4 +8,6 @@ public interface AlertRepository extends JpaRepository<Alert, Long> {
     List<Alert> findByAssignedToOrderByCreatedAtDesc(Long assignedTo);
     List<Alert> findByStatusOrderByCreatedAtDesc(AlertStatus status);
     List<Alert> findTop100ByOrderByCreatedAtDesc();
+
+    List<Alert> findByEscalatedToAndStatusOrderByCreatedAtDesc(Long escalatedTo, AlertStatus status);
 }

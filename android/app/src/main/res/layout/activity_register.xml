@@ -200,10 +200,42 @@
                 android:visibility="gone"
                 android:layout_marginBottom="8dp"/>
 
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Quy chế sử dụng"
+                android:textStyle="bold"
+                android:layout_marginTop="16dp"
+                android:textColor="@color/slate_900"/>
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="150dp"
+                android:background="@drawable/bg_spinner"
+                android:padding="8dp"
+                android:layout_marginTop="8dp">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="1. Không truy cập các trang web cờ bạc, cá độ, lừa đảo, ma túy.\n2. Không tự ý tắt VPN hoặc gỡ cài đặt khi chưa được phép.\n3. Mọi hành vi vi phạm sẽ được báo về cán bộ đại đội.\n\n(Bạn hãy cuộn hết văn bản này và tick vào ô bên dưới)"
+                    android:textSize="13sp"/>
+            </ScrollView>
+
+            <CheckBox
+                android:id="@+id/cbAgree"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Tôi đã đọc và đồng ý với quy chế"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="16dp"/>
+
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp">
+
+                <!-- Quy chế -->
+
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSubmit"

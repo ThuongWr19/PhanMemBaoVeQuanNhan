@@ -1,33 +1,35 @@
-# scripts\seed-device.ps1
-$ErrorActionPreference = "Stop"
+# scripts/seed_device.ps1
+# Mục đích: Gửi API Heartbeat để đánh dấu thiết bị đang hoạt động (cập nhật last_seen_at)
 
-$secret = "dev-hmac-secret-please-change-in-prod-32bytes-min"
+$BaseUrl = "http://localhost:8080"
 
-# 1. Sinh machineCode + qrSig
-$machineCode = [guid]::NewGuid().ToString()
-$hmac = New-Object System.Security.Cryptography.HMACSHA256
-$hmac.Key = [System.Text.Encoding]::UTF8.GetBytes($secret)
-$hash = $hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($machineCode))
-$base64 = [System.Convert]::ToBase64String($hash)
-$qrSig = $base64.Replace('+','-').Replace('/','_').TrimEnd('=')
+# Thay đổi thông tin này khớp với thiết bị bạn đã đăng ký trong DB
+$MachineCode = "beeb7cbd-b7c1-4233-9f40-e79613c842cf"
+$QrSignature = "RCez4lTWoC-ofuBkRJeeJ0y_5r7SQ3iVEhYKRRiYoFE" 
 
-Write-Host "machineCode = $machineCode" -ForegroundColor Cyan
-Write-Host "qrSig       = $qrSig" -ForegroundColor Cyan
+$Body = @{
+    machineCode      = $MachineCode
+    qrSignature      = $QrSignature
+    battery          = 85
+    networkType      = "WIFI"
+    appVersion       = "1.0.0"
+    blocklistVersion = 1
+    vpnStatus        = "ON"
+    adminStatus      = "ON"
+} | ConvertTo-Json
 
-# 2. Lấy soldierId QN001 từ DOCKER Postgres
-$soldierIdRaw = docker exec baove-db psql -U baove -d baove -t -A -c "SELECT id FROM soldiers WHERE service_number='QN001' LIMIT 1;"
-if (-not $soldierIdRaw) {
-    Write-Host "LOI: Khong co soldier QN001 trong Docker DB." -ForegroundColor Red
-    Write-Host "Chay: docker exec -i baove-db psql -U baove -d baove < scripts\seed-soldiers.sql" -ForegroundColor Yellow
-    exit 1
+Write-Host "Dang gui Heartbeat cho thiet bi: $MachineCode ..." -ForegroundColor Cyan
+
+try {
+    # Gọi API Heartbeat (Lưu ý: kiểm tra lại đường dẫn API trong PublicEventController, thường là /api/public/events/heartbeat)
+    $Response = Invoke-RestMethod -Uri "$BaseUrl/api/public/heartbeat" `
+                                  -Method Post `
+                                  -Body $Body `
+                                  -ContentType "application/json"
+    
+    Write-Host "=> Thanh cong! Phan hoi tu Server:" -ForegroundColor Green
+    $Response | Format-List
+} catch {
+    Write-Host "=> Loi goi API: $_" -ForegroundColor Red
+    Write-Host "Vui long kiem tra lai Backend da chay chua, hoac duong dan API co dung khong." -ForegroundColor Yellow
 }
-$soldierId = $soldierIdRaw.Trim()
-Write-Host "soldierId   = $soldierId" -ForegroundColor Cyan
-
-# 3. Insert device vào DOCKER Postgres
-$sql = "INSERT INTO devices (soldier_id, platform, brand, model, android_version, android_id, imei, machine_code, qr_signature, qr_signature_issued_at, app_version, active) VALUES ($soldierId, 'ANDROID', 'Test', 'TestDevice', '14', 'seed-android-id', '000000000000000', '$machineCode', '$qrSig', now(), '1.0.0', true) RETURNING id;"
-
-$sql | docker exec -i baove-db psql -U baove -d baove -t -A
-
-Write-Host "`nDevice da tao trong Docker DB." -ForegroundColor Green
-Write-Host "Chay tiep: .\test_event.ps1" -ForegroundColor Green

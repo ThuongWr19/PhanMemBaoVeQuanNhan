@@ -14,7 +14,6 @@ import vn.quankhu.baove.device.Device;
 import vn.quankhu.baove.device.DeviceRepository;
 import vn.quankhu.baove.event.Event;
 import vn.quankhu.baove.event.EventRepository;
-import vn.quankhu.baove.event.SeverityLevel;
 import vn.quankhu.baove.officer.Officer;
 import vn.quankhu.baove.officer.OfficerRepository;
 import vn.quankhu.baove.officer.UserRole;
@@ -110,20 +109,90 @@ public class AlertService {
         }
     }
 
+    /**
+     * Đẩy cảnh báo đã escalate tới CB2 (sau 30 phút CB1 không xử lý).
+     * Payload khác NEW_ALERT để app/web CB2 biết đây là escalate.
+     */
+    public void pushEscalation(Long alertId, Long cb2Id, String cb1Name) {
+        try {
+            Alert a = alertRepo.findById(alertId).orElse(null);
+            if (a == null) return;
+
+            Event e = eventRepo.findById(a.getEventId()).orElse(null);
+            Soldier s = soldierRepo.findById(a.getSoldierId()).orElse(null);
+            Unit u = s != null ? unitRepo.findById(s.getUnitId()).orElse(null) : null;
+            Device d = a.getDeviceId() != null
+                    ? deviceRepo.findById(a.getDeviceId()).orElse(null)
+                    : null;
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("type", "ESCALATED_TO_CB2");
+            payload.put("alertId", a.getId());
+            payload.put("severity", a.getSeverity().name());
+            payload.put("eventType", e != null ? e.getEventType().name() : "");
+            payload.put("domain", e != null ? e.getDomain() : null);
+            payload.put("soldierName", s != null ? s.getFullName() : "");
+            payload.put("serviceNumber", s != null ? s.getServiceNumber() : "");
+            payload.put("unitName", u != null ? u.getName() : "");
+            payload.put("deviceModel", d != null ? d.getBrand() + " " + d.getModel() : "");
+            payload.put("occurredAt", e != null ? e.getOccurredAt().toString() : "");
+            payload.put("originalCb1", cb1Name);
+            payload.put("reason", "CB1 không xử lý trong 30 phút");
+
+            wsHandler.sendToOfficer(cb2Id, mapper.writeValueAsString(payload));
+            log.info("[WS PUSH-ESCALATE] alert={} -> CB2 officer={}", a.getId(), cb2Id);
+        } catch (Exception ex) {
+            log.warn("[WS PUSH-ESCALATE] fail alert={}: {}", alertId, ex.getMessage());
+        }
+    }
+
+    public void pushAck(Long alertId, Long officerId) {
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("type", "ACKED");
+            payload.put("alertId", alertId);
+            wsHandler.sendToOfficer(officerId, mapper.writeValueAsString(payload));
+        } catch (Exception ex) {
+            log.warn("[WS PUSH-ACK] fail: {}", ex.getMessage());
+        }
+    }
+
+    public void pushConfiscate(Long alertId, Long officerId) {
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("type", "CONFISCATED");
+            payload.put("alertId", alertId);
+            wsHandler.sendToOfficer(officerId, mapper.writeValueAsString(payload));
+        } catch (Exception ex) {
+            log.warn("[WS PUSH-CONFISCATE] fail: {}", ex.getMessage());
+        }
+    }
+
     public List<AlertListItem> listForOfficer(Long officerId, String statusFilter) {
         Officer o = officerRepo.findById(officerId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Officer khong ton tai"));
 
+        AlertStatus statusEnum = (statusFilter != null && !statusFilter.isBlank())
+                ? AlertStatus.valueOf(statusFilter.toUpperCase())
+                : null;
+
         List<Alert> alerts;
+
         if (o.getRole() == UserRole.QT) {
-            alerts = statusFilter == null
+            // QT thấy toàn bộ
+            alerts = statusEnum == null
                     ? alertRepo.findTop100ByOrderByCreatedAtDesc()
-                    : alertRepo.findByStatusOrderByCreatedAtDesc(AlertStatus.valueOf(statusFilter.toUpperCase()));
+                    : alertRepo.findByStatusOrderByCreatedAtDesc(statusEnum);
+        } else if (o.getRole() == UserRole.CB2 && statusEnum == AlertStatus.ESCALATED) {
+            // CB2 xem cảnh báo bị chuyển cấp lên mình
+            alerts = alertRepo.findByEscalatedToAndStatusOrderByCreatedAtDesc(officerId, statusEnum);
         } else {
-            alerts = statusFilter == null
+            // CB1 (và CB2 khi xem các tab khác) xem cảnh báo được giao trực tiếp
+            alerts = statusEnum == null
                     ? alertRepo.findByAssignedToOrderByCreatedAtDesc(officerId)
-                    : alertRepo.findByAssignedToAndStatusOrderByCreatedAtDesc(officerId, AlertStatus.valueOf(statusFilter.toUpperCase()));
+                    : alertRepo.findByAssignedToAndStatusOrderByCreatedAtDesc(officerId, statusEnum);
         }
+
         List<AlertListItem> result = new ArrayList<>();
         for (Alert a : alerts) result.add(toItem(a));
         return result;
@@ -166,6 +235,8 @@ public class AlertService {
         ack.setHandlingNote(req.note());
         ackRepo.save(ack);
         log.info("[ALERT ACK] alert={} by={}", alertId, officerId);
+
+        pushAck(alertId, officerId);
     }
 
     @Transactional
@@ -191,5 +262,7 @@ public class AlertService {
         ack.setHandlingNote(req.note());
         ackRepo.save(ack);
         log.info("[ALERT CONFISCATE] alert={} by={}", alertId, officerId);
+
+        pushConfiscate(alertId, officerId);
     }
 }

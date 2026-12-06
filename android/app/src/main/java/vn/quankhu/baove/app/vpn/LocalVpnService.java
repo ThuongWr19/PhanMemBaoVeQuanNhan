@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
+import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
@@ -23,6 +24,7 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.util.Arrays;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -87,6 +89,15 @@ public class LocalVpnService extends VpnService {
             stopVpn();
             return START_NOT_STICKY;
         }
+
+        if(!isWeekend()){
+            Log.w(TAG, "Ngoài khung giờ cuối tuần -> Từ chối bật VPN");
+            Toast.makeText(this, "Chỉ bật bảo vệ vào cuối tuần (T7, CN)", Toast.LENGTH_LONG).show();
+            Prefs.setVpnRunning(this, false);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
         startVpn();
         return START_STICKY;
     }
@@ -170,6 +181,17 @@ public class LocalVpnService extends VpnService {
 
                 IpPacket.Ipv4 ip = IpPacket.parseIpv4(buf, len);
                 if (ip == null) continue;
+
+                if(ip.protocol == 6 || ip.protocol == 17){
+                    if(ip.payloadLength >= 4){
+                        int dstPort = ((buf[ip.payloadOffset + 2] & 0xFF) << 8) | (buf[ip.payloadOffset + 3] & 0xFF);
+                        if( dstPort == 853){
+                            Log.w(TAG, "Đã chặn gói tin DoT (Port 853)");
+                            continue;
+                        }
+                    }
+                }
+
                 if (ip.protocol != 17) continue;
                 if (ip.payloadLength < 8) continue;
 
@@ -321,5 +343,11 @@ public class LocalVpnService extends VpnService {
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build();
+    }
+
+    private boolean isWeekend(){
+        Calendar c = Calendar.getInstance();
+        int day = c.get(Calendar.DAY_OF_WEEK);
+        return day == Calendar.SATURDAY || day == Calendar.SUNDAY;
     }
 }

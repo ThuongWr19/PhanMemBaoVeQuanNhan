@@ -5,4 +5,6 @@ import java.util.Optional;
 
 public interface AlertAckRepository extends JpaRepository<AlertAck, Long> {
     Optional<AlertAck> findByAlertId(Long alertId);
+
+    
 }

@@ -49,6 +49,45 @@ public class MainActivity extends AppCompatActivity {
     private ActivityResultLauncher<String> notifPermLauncher;
     private ActivityResultLauncher<Intent> registerLauncher;
 
+    private final android.os.Handler pollHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            String status = Prefs.getLastStatus(MainActivity.this);
+            if("PENDING".equals(status) || "ROSTER_MISMATCH".equals(status))
+                checkRegisterStatusSliently();
+            pollHandler.postDelayed(this, 30000);
+        }
+    };
+
+    private void checkRegisterStatusSliently() {
+        String machineCode = Prefs.getMachineCode(this);
+        if(machineCode == null) return;
+        try {
+            ApiClient.get(this).status(machineCode).enqueue(new Callback<RegisterResponse>() {
+                @Override
+                public void onResponse(Call<RegisterResponse> call, Response<RegisterResponse> response) {
+                    if(response.isSuccessful() && response.body() != null){
+                        RegisterResponse b = response.body();
+                        String oldStatus = Prefs.getLastStatus(MainActivity.this);
+                        if(!b.status.equals(oldStatus)){
+                            Prefs.setLastStatus(MainActivity.this, b.status);
+                            refreshMachineInfo();
+                            Toast.makeText(MainActivity.this, "Trạng thái đăng ký: " + b.status, Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                }
+
+                @Override
+                public void onFailure(Call<RegisterResponse> call, Throwable throwable) {
+
+                }
+            });
+        } catch (Exception e) {
+
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -117,6 +156,9 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         refreshMachineInfo();
         refreshVpnState();
+
+        pollHandler.post(pollRunnable);
+
         if (AdminManager.isActive(this)) {
             btnAdmin.setText("Quản trị thiết bị: ĐÃ BẬT");
             btnAdmin.setEnabled(false);

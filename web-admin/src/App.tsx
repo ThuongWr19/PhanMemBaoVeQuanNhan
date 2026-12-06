@@ -4,6 +4,7 @@ import Login from './pages/Login'
 import AppLayout from './components/AppLayout'
 import RegistrationList from './pages/RegistrationList'
 import BlocklistPage from './pages/BlocklistPage'
+import AlertDashboard from './pages/AlertDashboard'
 import { useAuthStore } from './store/authStore'
 import { authApi } from './api/auth'
 import Spinner from './components/ui/Spinner'
@@ -57,7 +58,8 @@ export default function App() {
         >
           <Route path="/registrations" element={<RegistrationList />} />
           <Route path="/blocklist" element={<BlocklistPage />} />
-          <Route path="/" element={<Navigate to="/registrations" replace />} />
+          <Route path="/alerts" element={<AlertDashboard />} />
+          <Route path="/" element={<Navigate to="/alerts" replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

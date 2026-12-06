@@ -51,7 +51,7 @@ public class Device {
     @Column(name = "created_at", insertable = false, updatable = false)
     private Instant createdAt;
 
-    // getters
+    // ===== getters =====
     public Long getId() { return id; }
     public Long getSoldierId() { return soldierId; }
     public PlatformType getPlatform() { return platform; }
@@ -63,9 +63,12 @@ public class Device {
     public String getMachineCode() { return machineCode; }
     public String getQrSignature() { return qrSignature; }
     public Instant getQrSignatureIssuedAt() { return qrSignatureIssuedAt; }
+    public String getAppVersion() { return appVersion; }
+    public Instant getLastSeenAt() { return lastSeenAt; }
     public boolean isActive() { return active; }
+    public Instant getCreatedAt() { return createdAt; }
 
-    // setters
+    // ===== setters =====
     public void setSoldierId(Long soldierId) { this.soldierId = soldierId; }
     public void setPlatform(PlatformType platform) { this.platform = platform; }
     public void setBrand(String brand) { this.brand = brand; }
@@ -77,4 +80,6 @@ public class Device {
     public void setQrSignature(String qrSignature) { this.qrSignature = qrSignature; }
     public void setQrSignatureIssuedAt(Instant t) { this.qrSignatureIssuedAt = t; }
     public void setAppVersion(String appVersion) { this.appVersion = appVersion; }
+    public void setLastSeenAt(Instant lastSeenAt) { this.lastSeenAt = lastSeenAt; } 
+    public void setActive(boolean active) { this.active = active; }
 }

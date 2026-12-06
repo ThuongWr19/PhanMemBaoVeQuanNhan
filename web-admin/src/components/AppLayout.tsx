@@ -6,6 +6,7 @@ import Button from './ui/Button'
 const NAV_ITEMS = [
   { key: '/registrations', label: 'Duyệt đăng ký' },
   { key: '/blocklist', label: 'Duyệt blocklist' },
+  { key: '/alerts', label: 'Cảnh báo vi phạm' },
 ]
 
 export default function AppLayout() {
