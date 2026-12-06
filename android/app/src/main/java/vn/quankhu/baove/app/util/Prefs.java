@@ -63,4 +63,12 @@ public final class Prefs {
     public static void setVpnRunning(Context ctx, boolean running) {
         sp(ctx).edit().putBoolean("vpn_running", running).apply();
     }
+
+    public static String getJwt(Context ctx) {
+        return sp(ctx).getString("jwt", null);
+    }
+
+    public static void setJwt(Context ctx, String jwt) {
+        sp(ctx).edit().putString("jwt", jwt).apply();
+    }
 }

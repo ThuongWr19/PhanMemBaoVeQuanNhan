@@ -5,6 +5,8 @@ import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
@@ -12,6 +14,7 @@ import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -21,6 +24,11 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.WriterException;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
 
 import java.util.concurrent.Executors;
 
@@ -42,6 +50,8 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvStatus, tvBlocklist, tvMachine, tvRegisterStatus;
     private Button btnSync, btnRegister, btnCheck, btnVpn, btnStopVpn, btnAdmin;
     private ProgressBar progress;
+
+    private ImageView ivQrCode;
 
     private boolean vpnRunning = false;
 
@@ -103,6 +113,7 @@ public class MainActivity extends AppCompatActivity {
         btnVpn = findViewById(R.id.btnVpn);
         btnStopVpn = findViewById(R.id.btnStopVpn);
         progress = findViewById(R.id.progress);
+        ivQrCode = findViewById(R.id.ivQrCode);
 
         vpnConsentLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
@@ -149,6 +160,12 @@ public class MainActivity extends AppCompatActivity {
                     "Cho phép app phát hiện hành vi gỡ cài đặt trái phép.");
             startActivity(i);
         });
+
+        findViewById(R.id.btnAdmin).setOnLongClickListener(v -> {
+            // Nhấn giữ nút Quản trị để chuyển sang màn hình Đăng nhập Cán bộ
+            startActivity(new Intent(this, vn.quankhu.baove.app.ui.OfficerLoginActivity.class));
+            return true;
+        });
     }
 
     @Override
@@ -185,12 +202,33 @@ public class MainActivity extends AppCompatActivity {
         String status = Prefs.getLastStatus(this);
         if (machineCode == null || machineCode.isEmpty()) {
             tvMachine.setText("Chưa đăng ký máy");
+            ivQrCode.setVisibility(View.GONE);
             tvRegisterStatus.setText("");
             btnCheck.setEnabled(false);
         } else {
             tvMachine.setText("Mã máy: " + machineCode);
+            ivQrCode.setVisibility(View.VISIBLE);
+            generateQrCode(machineCode);
             tvRegisterStatus.setText("Trạng thái: " + (status == null ? "—" : status));
             btnCheck.setEnabled(true);
+        }
+    }
+
+    private void generateQrCode(String data) {
+        QRCodeWriter writer = new QRCodeWriter();
+        try {
+            BitMatrix bitMatrix = writer.encode(data, BarcodeFormat.QR_CODE, 512, 512);
+            int width = bitMatrix.getWidth();
+            int height = bitMatrix.getHeight();
+            Bitmap bmp = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565);
+            for(int x = 0; x < width; x++){
+                for(int y = 0; y < height; y++){
+                    bmp.setPixel(x, y, bitMatrix.get(x, y) ? Color.BLACK : Color.WHITE);
+                }
+            }
+            ivQrCode.setImageBitmap(bmp);
+        } catch (WriterException e) {
+            e.printStackTrace();
         }
     }
 
@@ -268,6 +306,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startVpn() {
+//        if(!isWeekend()){
+//            Toast.makeText(this, "Chỉ bật bảo vệ vào cuối tuần (T7, CN)", Toast.LENGTH_LONG).show();
+//            return;
+//        }
+
         Intent i = new Intent(this, LocalVpnService.class);
         i.setAction(LocalVpnService.ACTION_START);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
@@ -303,5 +346,12 @@ public class MainActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("Hủy", null)
                 .show();
+    }
+
+    private boolean isWeekend() {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        int day = c.get(java.util.Calendar.DAY_OF_WEEK);
+//        return day == java.util.Calendar.SATURDAY || day == java.util.Calendar.SUNDAY;
+        return false;
     }
 }

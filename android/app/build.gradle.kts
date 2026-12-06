@@ -59,4 +59,6 @@ dependencies {
 
     // WorkManager (giữ cho Phase D)
     implementation("androidx.work:work-runtime:2.9.1")
+
+    implementation("com.google.zxing:core:3.5.2")
 }

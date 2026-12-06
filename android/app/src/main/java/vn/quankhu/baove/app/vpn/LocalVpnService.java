@@ -60,6 +60,8 @@ public class LocalVpnService extends VpnService {
     private static final String UPSTREAM_DNS = "8.8.8.8";
     private static final long HEARTBEAT_MS = 5 * 60 * 1000L;
 
+    private long lastNotificationTime = 0L;
+
     private ParcelFileDescriptor tunFd;
     private Thread vpnThread;
     private volatile boolean running = false;
@@ -83,6 +85,14 @@ public class LocalVpnService extends VpnService {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+
+        Notification n = buildNotification();
+        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE){
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(NOTIFICATION_ID, n);
+        }
+
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             EventQueue.enqueue(this, "VPN_OFF", "RED", null, null,
                     "{\"via\":\"user_stop\"}");
@@ -90,13 +100,13 @@ public class LocalVpnService extends VpnService {
             return START_NOT_STICKY;
         }
 
-        if(!isWeekend()){
-            Log.w(TAG, "Ngoài khung giờ cuối tuần -> Từ chối bật VPN");
-            Toast.makeText(this, "Chỉ bật bảo vệ vào cuối tuần (T7, CN)", Toast.LENGTH_LONG).show();
-            Prefs.setVpnRunning(this, false);
-            stopSelf();
-            return START_NOT_STICKY;
-        }
+//        if(!isWeekend()){
+//            Log.w(TAG, "Ngoài khung giờ cuối tuần -> Từ chối bật VPN");
+//            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(this, "Ngoài giờ bảo vệ", Toast.LENGTH_SHORT).show());
+//
+//            stopVpn();
+//            return START_NOT_STICKY;
+//        }
 
         startVpn();
         return START_STICKY;
@@ -182,21 +192,39 @@ public class LocalVpnService extends VpnService {
                 IpPacket.Ipv4 ip = IpPacket.parseIpv4(buf, len);
                 if (ip == null) continue;
 
-                if(ip.protocol == 6 || ip.protocol == 17){
-                    if(ip.payloadLength >= 4){
-                        int dstPort = ((buf[ip.payloadOffset + 2] & 0xFF) << 8) | (buf[ip.payloadOffset + 3] & 0xFF);
-                        if( dstPort == 853){
-                            Log.w(TAG, "Đã chặn gói tin DoT (Port 853)");
-                            continue;
-                        }
+                // Lấy IP đích
+                String dstIpStr = (ip.dstIp[0] & 0xFF) + "." + (ip.dstIp[1] & 0xFF) + "." + (ip.dstIp[2] & 0xFF) + "." + (ip.dstIp[3] & 0xFF);
+
+                // Lấy Port đích (dựa vào protocol)
+                if (ip.payloadLength < 4) continue;
+                int srcPort = ((buf[ip.payloadOffset] & 0xFF) << 8) | (buf[ip.payloadOffset + 1] & 0xFF);
+                int dstPort = ((buf[ip.payloadOffset + 2] & 0xFF) << 8) | (buf[ip.payloadOffset + 3] & 0xFF);
+
+                // 1. Chặn DNS mã hóa (DoT - Port 853) cho cả TCP và UDP
+                if (dstPort == 853) {
+                    Log.w(TAG, "Đã chặn gói tin DoT (Port 853) tới " + dstIpStr);
+                    continue;
+                }
+
+                // 2. Chặn DoH (DNS over HTTPS) - Gửi tới IP của Google/Cloudflare trên cổng 443
+                if (dstPort == 443) {
+                    if (dstIpStr.equals("8.8.8.8") || dstIpStr.equals("8.8.4.4") ||
+                            dstIpStr.equals("1.1.1.1") || dstIpStr.equals("1.0.0.1") ||
+                            dstIpStr.equals("9.9.9.9")) {
+                        Log.w(TAG, "Đã chặn DoH (HTTPS) tới " + dstIpStr);
+                        continue; // Drop gói tin, không forward
                     }
                 }
 
+                // 3. Chặn DNS qua TCP (Port 53) để ép trình duyệt dùng UDP
+                if (ip.protocol == 6 && dstPort == 53) {
+                    Log.w(TAG, "Đã chặn DNS qua TCP");
+                    continue;
+                }
+
+                // Chỉ xử lý tiếp nếu là UDP và Port 53
                 if (ip.protocol != 17) continue;
                 if (ip.payloadLength < 8) continue;
-
-                int srcPort = ((buf[ip.payloadOffset] & 0xFF) << 8) | (buf[ip.payloadOffset + 1] & 0xFF);
-                int dstPort = ((buf[ip.payloadOffset + 2] & 0xFF) << 8) | (buf[ip.payloadOffset + 3] & 0xFF);
                 if (dstPort != 53) continue;
 
                 int dnsOffset = ip.payloadOffset + 8;
@@ -225,21 +253,19 @@ public class LocalVpnService extends VpnService {
                     blockedCount.incrementAndGet();
                     Log.i(TAG, "BLOCKED " + q.domain);
 
-                    // Rule 2 phút
+                    showBlockNotification(q.domain);
+
                     Rule2Min.Result r = Rule2Min.get().onBlockedQuery(currentWindowKey());
                     switch (r) {
                         case BLOCKED_VISIT:
-                            EventQueue.enqueue(this, "BLOCKED_VISIT", "RECORD",
-                                    q.domain, null, "{}");
+                            EventQueue.enqueue(this, "BLOCKED_VISIT", "RECORD", q.domain, null, "{}");
                             break;
                         case DELIBERATE_ACCESS:
-                            EventQueue.enqueue(this, "DELIBERATE_ACCESS", "RED",
-                                    q.domain, null, "{}");
+                            EventQueue.enqueue(this, "DELIBERATE_ACCESS", "RED", q.domain, null, "{}");
                             updateNotification();
                             break;
                         case NAIVE_REPEAT_3:
-                            EventQueue.enqueue(this, "NAIVE_REPEAT_3", "YELLOW",
-                                    q.domain, null, "{}");
+                            EventQueue.enqueue(this, "NAIVE_REPEAT_3", "YELLOW", q.domain, null, "{}");
                             break;
                         case NONE:
                         default: break;
@@ -251,8 +277,7 @@ public class LocalVpnService extends VpnService {
                     if (response == null) continue;
                 }
 
-                byte[] replyIp = IpPacket.buildIpv4Udp(
-                        ip.dstIp, ip.srcIp, 53, srcPort, response);
+                byte[] replyIp = IpPacket.buildIpv4Udp(ip.dstIp, ip.srcIp, 53, srcPort, response);
                 out.write(replyIp);
             } catch (Exception e) {
                 if (!running) break;
@@ -322,11 +347,18 @@ public class LocalVpnService extends VpnService {
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(
+            NotificationChannel vpnCh = new NotificationChannel(
                     CHANNEL_ID, "Trạng thái bảo vệ VPN", NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("Hiển thị khi VPN đang bảo vệ điện thoại");
+            NotificationChannel alertCh = new NotificationChannel("block_alert_channel", "Cảnh báo truy cập web cấm", NotificationManager.IMPORTANCE_HIGH);
+
+            alertCh.setDescription("Hiển thị khi quân nhân truy cập trang web bị chặn");
+            vpnCh.setDescription("Hiển thị khi VPN đang bảo vệ điện thoại");
+
             NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm != null) nm.createNotificationChannel(ch);
+            if (nm != null){
+                nm.createNotificationChannel(vpnCh);
+                nm.createNotificationChannel(alertCh);
+            }
         }
     }
 
@@ -345,9 +377,32 @@ public class LocalVpnService extends VpnService {
                 .build();
     }
 
+    private void showBlockNotification(String domain){
+        long now = System.currentTimeMillis();
+        if(now - lastNotificationTime < 15_000L)
+            return;
+        lastNotificationTime = now;
+
+        Intent open = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, "block_alert_channel")
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("TRUY CẬP BỊ CHẶN")
+                .setContentText("Trang " + domain + " bị cấm. Nếu cố tình vào lại trong 2 phút, hệ thống sẽ báo cáo cán bộ!")
+                .setStyle(new NotificationCompat.BigTextStyle().bigText("Trang " + domain + " bị cấm. Nếu cố tình vào lại trong 2 phút, hệ thống sẽ báo cán bộ!"))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(pi)
+                .setAutoCancel(true);
+
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if(nm != null) nm.notify((int) System.currentTimeMillis(), b.build());
+    }
+
     private boolean isWeekend(){
         Calendar c = Calendar.getInstance();
         int day = c.get(Calendar.DAY_OF_WEEK);
-        return day == Calendar.SATURDAY || day == Calendar.SUNDAY;
+//        return day == Calendar.SATURDAY || day == Calendar.SUNDAY;
+        return false;
     }
 }

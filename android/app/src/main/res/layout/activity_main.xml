@@ -63,6 +63,14 @@
                         android:textSize="12sp"
                         android:text="Chưa đăng ký máy"/>
 
+                    <ImageView
+                        android:id="@+id/ivQrCode"
+                        android:layout_width="150dp"
+                        android:layout_height="150dp"
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginTop="8dp"
+                        android:background="@color/white"/>
+
                     <TextView
                         android:id="@+id/tvRegisterStatus"
                         android:layout_width="match_parent"
