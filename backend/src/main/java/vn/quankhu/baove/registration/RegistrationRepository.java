@@ -8,4 +8,5 @@ public interface RegistrationRepository extends JpaRepository<Registration, Long
     List<Registration> findByStatusOrderByCreatedAtDesc(RegistrationStatus status);
     List<Registration> findTop100ByOrderByCreatedAtDesc();
     Optional<Registration> findByDeviceId(Long deviceId);
+    long countByStatus(RegistrationStatus status);
 }

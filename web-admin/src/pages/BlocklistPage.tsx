@@ -46,6 +46,7 @@ export default function BlocklistPage() {
   }
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load(status)
   }, [status])
 

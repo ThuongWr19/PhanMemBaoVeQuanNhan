@@ -1,16 +1,24 @@
 package vn.quankhu.baove.app.ui;
 
+import android.content.Intent;
+import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.appbar.MaterialToolbar;
@@ -39,6 +47,10 @@ public class RegisterActivity extends AppCompatActivity {
     private TextView tvError;
     private CheckBox cbAgree;
 
+    private ImageView ivAvatar;
+    private String currentPhotoBase64 = null;
+    private ActivityResultLauncher<Intent> takePictureLauncher;
+
     private final List<UnitDto> units = new ArrayList<>();
     private final List<String> unitLabels = new ArrayList<>();
 
@@ -63,6 +75,36 @@ public class RegisterActivity extends AppCompatActivity {
         btnSubmit = findViewById(R.id.btnSubmit);
         progress = findViewById(R.id.progress);
         tvError = findViewById(R.id.tvError);
+
+        ivAvatar = findViewById(R.id.ivAvatar);
+
+        findViewById(R.id.btnTakePhoto).setOnClickListener(v -> takePictureLauncher.launch(new Intent(MediaStore.ACTION_IMAGE_CAPTURE)));
+
+        takePictureLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if(result.getResultCode() == RESULT_OK && result.getData() != null){
+                        Bundle extras = result.getData().getExtras();
+                        Bitmap imageBitmap = (Bitmap) extras.get("data");
+                        ivAvatar.setImageBitmap(imageBitmap);
+                        Toast.makeText(RegisterActivity.this, "Đang xử lý ảnh...", Toast.LENGTH_SHORT).show();
+
+                        java.util.concurrent.Executors.newSingleThreadExecutor().execute(() -> {
+                            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                            imageBitmap.compress(Bitmap.CompressFormat.JPEG, 50, baos);
+                            byte[] imageBytes = baos.toByteArray();
+                            String base64Str = Base64.encodeToString(imageBytes, Base64.DEFAULT);
+
+                            runOnUiThread(() -> {
+                                currentPhotoBase64 = base64Str;
+                                Toast.makeText(RegisterActivity.this, "Đã xử lý ảnh thành công", Toast.LENGTH_SHORT).show();
+                            });
+                        });
+
+
+                    }
+                }
+        );
 
         // Auto-fill device info
         etBrand.setText(Build.MANUFACTURER);
@@ -146,6 +188,13 @@ public class RegisterActivity extends AppCompatActivity {
         req.imei = text(etImei);
         req.appVersion = "1.0.0";
         req.photoBase64 = null;
+
+        if(currentPhotoBase64 == null){
+            showError("Vui lòng chụp ảnh chân dung");
+            return;
+        }
+
+        req.photoBase64 = currentPhotoBase64;
 
         progress.setVisibility(View.VISIBLE);
         btnSubmit.setEnabled(false);

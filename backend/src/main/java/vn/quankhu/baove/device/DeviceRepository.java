@@ -5,4 +5,5 @@ import java.util.Optional;
 
 public interface DeviceRepository extends JpaRepository<Device, Long> {
     Optional<Device> findByMachineCode(String machineCode);
+    long countByActiveTrue();
 }

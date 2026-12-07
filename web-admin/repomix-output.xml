@@ -1,0 +1,2162 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+public/
+  beep.mp3
+src/
+  api/
+    alert.ts
+    auth.ts
+    blocklist.ts
+    client.ts
+    dashboard.ts
+    registration.ts
+  components/
+    ui/
+      Badge.tsx
+      Button.tsx
+      Card.tsx
+      Input.tsx
+      Modal.tsx
+      Spinner.tsx
+    AppLayout.tsx
+  hooks/
+    useAlertWebSocket.ts
+  lib/
+    cn.ts
+    config.ts
+  pages/
+    AlertDashboard.tsx
+    BlocklistPage.tsx
+    Dashboard.tsx
+    Login.tsx
+    RegistrationList.tsx
+  store/
+    authStore.ts
+  App.tsx
+  index.css
+  main.tsx
+.env.development
+.gitignore
+Dockerfile
+eslint.config.js
+index.html
+nginx.conf
+package.json
+README.md
+tsconfig.app.json
+tsconfig.json
+tsconfig.node.json
+vite.config.ts
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="src/api/alert.ts">
+import { api } from './client'
+
+export interface AlertItem {
+  id: number
+  eventType: string
+  severity: string
+  domain: string | null
+  soldierName: string
+  serviceNumber: string
+  unitName: string
+  deviceModel: string
+  occurredAt: string
+  status: string
+}
+
+export const alertApi = {
+  list: (status?: string) =>
+    api.get<AlertItem[]>('/api/cb1/alerts', { params: { status } }).then(r => r.data),
+  
+  ack: (id: number, note: string) =>
+    api.post(`/api/cb1/alerts/${id}/ack`, { note }).then(r => r.data),
+
+  confiscate: (id: number, handlingForm: string, note: string) =>
+    api.post(`/api/cb1/alerts/${id}/confiscate`, {
+      confiscatedAt: new Date().toISOString(),
+      handlingForm,
+      note
+    }).then(r => r.data),
+}
+</file>
+
+<file path="src/api/auth.ts">
+import { api } from './client'
+
+export interface LoginRequest { username: string; password: string }
+export interface LoginResponse {
+  sessionToken: string
+  otpRequired: boolean
+  otpExpiresInSeconds: number
+  devOtpCode: string | null
+}
+export interface OtpVerifyResponse {
+  accessToken: string
+  tokenType: string
+  expiresInSeconds: number
+  role: string
+  fullName: string
+  mustChangePassword: boolean
+}
+export interface MeResponse {
+  id: number
+  username: string
+  fullName: string
+  rank: string | null
+  position: string | null
+  role: string
+  unitId: number | null
+}
+
+export const authApi = {
+  login: (body: LoginRequest) => api.post<LoginResponse>('/api/auth/login', body).then(r => r.data),
+  verifyOtp: (sessionToken: string, otp: string) =>
+    api.post<OtpVerifyResponse>('/api/auth/otp', { sessionToken, otp }).then(r => r.data),
+  me: () => api.get<MeResponse>('/api/auth/me').then(r => r.data),
+}
+</file>
+
+<file path="src/api/blocklist.ts">
+import { api } from './client'
+
+export interface Proposal {
+  id: number
+  domain: string
+  category: string
+  status: string
+  proposedBy: number | null
+  proposedNote: string | null
+  versionAdded: number | null
+  createdAt: string
+}
+
+export const blocklistApi = {
+  proposals: (status?: string) =>
+    api.get<Proposal[]>('/api/admin/blocklist/proposals', { params: { status } }).then(r => r.data),
+  approve: (id: number) =>
+    api.post<Proposal>(`/api/admin/blocklist/${id}/approve`).then(r => r.data),
+  reject: (id: number) =>
+    api.post<Proposal>(`/api/admin/blocklist/${id}/reject`).then(r => r.data),
+  publicList: () => api.get<{ version: number; domains: { domain: string; category: string }[] }>('/api/public/blocklist').then(r => r.data),
+  propose: (domain: string, category: string, note: string) =>
+    api.post<Proposal>('/api/cb1/blocklist/propose', { domain, category, note }).then(r => r.data),
+}
+</file>
+
+<file path="src/api/client.ts">
+import axios from "axios";
+
+const API = import.meta.env.VITE_API_BASE || ''
+
+export const api = axios.create({ baseURL: API })
+
+api.interceptors.request.use((config) => {
+    const jwt = localStorage.getItem('jwt')
+    if(jwt) config.headers.Authorization = `Bearer ${jwt}`
+    return config
+})
+
+api.interceptors.response.use(
+  (r) => r,
+  (err) => {
+    const status = err.response?.status
+    if (status === 401) {
+      localStorage.removeItem('jwt')
+      localStorage.removeItem('user')
+      if (window.location.pathname !== '/login') window.location.href = '/login'
+    }
+    return Promise.reject(err)
+  }
+)
+</file>
+
+<file path="src/api/dashboard.ts">
+import { api } from './client'
+
+export interface DashboardStats {
+  totalSoldiers: number
+  activeDevices: number
+  pendingAlerts: number
+  pendingRegistrations: number
+}
+
+export const dashboardApi = {
+  getStats: () =>
+    api.get<DashboardStats>('/api/admin/dashboard/stats').then(r => r.data),
+}
+</file>
+
+<file path="src/api/registration.ts">
+import { api } from './client'
+
+export interface RegistrationItem {
+  id: number
+  soldierName: string
+  serviceNumber: string
+  unitName: string
+  deviceModel: string
+  status: string
+  rosterMatch: boolean
+  createdAt: string
+  photoUrl: string | null
+}
+
+export const registrationApi = {
+  list: (status?: string) =>
+    api.get<RegistrationItem[]>('/api/cb1/registrations', { params: { status } }).then(r => r.data),
+  approve: (id: number) =>
+    api.post<RegistrationItem>(`/api/cb1/registrations/${id}/approve`).then(r => r.data),
+  reject: (id: number, reason: string) =>
+    api.post<RegistrationItem>(`/api/cb1/registrations/${id}/reject`, { reason }).then(r => r.data),
+}
+</file>
+
+<file path="src/components/ui/Badge.tsx">
+import { type ReactNode } from 'react'
+import { cn } from '../../lib/cn'
+
+type Color = 'gray' | 'green' | 'red' | 'orange' | 'blue'
+
+export default function Badge({ color = 'gray', children }: { color?: Color; children: ReactNode }) {
+  const colors = {
+    gray: 'bg-slate-100 text-slate-700 border-slate-200',
+    green: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    red: 'bg-red-50 text-red-700 border-red-200',
+    orange: 'bg-orange-50 text-orange-700 border-orange-200',
+    blue: 'bg-blue-50 text-blue-700 border-blue-200',
+  }
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-md border whitespace-nowrap',
+        colors[color]
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+</file>
+
+<file path="src/components/ui/Button.tsx">
+import { type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { cn } from '../../lib/cn'
+
+type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
+type Size = 'sm' | 'md'
+
+interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: Variant
+  size?: Size
+  loading?: boolean
+  children: ReactNode
+}
+
+export default function Button({
+  variant = 'primary',
+  size = 'md',
+  loading,
+  disabled,
+  className,
+  children,
+  ...rest
+}: Props) {
+  const base =
+    'inline-flex items-center justify-center gap-1.5 font-medium rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed'
+  const sizes = { sm: 'px-2.5 py-1 text-xs', md: 'px-3.5 py-2 text-sm' }
+  const variants = {
+    primary: 'bg-emerald-600 text-white hover:bg-emerald-700 focus:ring-emerald-500',
+    secondary: 'bg-slate-100 text-slate-700 hover:bg-slate-200 focus:ring-slate-400',
+    danger: 'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500',
+    ghost: 'bg-transparent text-slate-700 hover:bg-slate-100 focus:ring-slate-300',
+  }
+  return (
+    <button
+      {...rest}
+      disabled={disabled || loading}
+      className={cn(base, sizes[size], variants[variant], className)}
+    >
+      {loading && (
+        <span className="h-3 w-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+      )}
+      {children}
+    </button>
+  )
+}
+</file>
+
+<file path="src/components/ui/Card.tsx">
+import { type ReactNode } from 'react'
+import { cn } from '../../lib/cn'
+
+interface Props {
+  title?: string
+  extra?: ReactNode
+  children: ReactNode
+  className?: string
+}
+
+export default function Card({ title, extra, children, className }: Props) {
+  return (
+    <div className={cn('bg-white rounded-xl border border-slate-200', className)}>
+      {(title || extra) && (
+        <div className="px-4 sm:px-5 py-3 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-3 flex-wrap">
+          {title && <h2 className="text-base font-semibold text-slate-900">{title}</h2>}
+          {extra}
+        </div>
+      )}
+      <div className="p-4 sm:p-5">{children}</div>
+    </div>
+  )
+}
+</file>
+
+<file path="src/components/ui/Input.tsx">
+import { type InputHTMLAttributes, forwardRef } from 'react'
+import { cn } from '../../lib/cn'
+
+interface Props extends InputHTMLAttributes<HTMLInputElement> {
+  label?: string
+  error?: string
+}
+
+const Input = forwardRef<HTMLInputElement, Props>(
+  ({ label, error, className, id, ...rest }, ref) => {
+    const inputId = id || `input-${label?.replace(/\s+/g, '-').toLowerCase() || 'f'}`
+    return (
+      <div className="w-full">
+        {label && (
+          <label htmlFor={inputId} className="block text-sm font-medium text-slate-700 mb-1.5">
+            {label}
+          </label>
+        )}
+        <input
+          ref={ref}
+          id={inputId}
+          {...rest}
+          className={cn(
+            'w-full px-3 py-2 text-sm border rounded-lg bg-white',
+            'focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500',
+            error ? 'border-red-400' : 'border-slate-300',
+            className
+          )}
+        />
+        {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      </div>
+    )
+  }
+)
+Input.displayName = 'Input'
+export default Input
+</file>
+
+<file path="src/components/ui/Modal.tsx">
+import { type ReactNode, useEffect } from 'react'
+
+interface Props {
+  open: boolean
+  title?: string
+  onClose: () => void
+  children: ReactNode
+  footer?: ReactNode
+}
+
+export default function Modal({ open, title, onClose, children, footer }: Props) {
+  useEffect(() => {
+    if (!open) return
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handler)
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', handler)
+      document.body.style.overflow = ''
+    }
+  }, [open, onClose])
+
+  if (!open) return null
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <div className="absolute inset-0 bg-slate-900/50" onClick={onClose} />
+      <div className="relative bg-white rounded-xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
+        {title && (
+          <div className="px-5 py-4 border-b border-slate-200">
+            <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+          </div>
+        )}
+        <div className="p-5">{children}</div>
+        {footer && (
+          <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">{footer}</div>
+        )}
+      </div>
+    </div>
+  )
+}
+</file>
+
+<file path="src/components/ui/Spinner.tsx">
+import { cn } from '../../lib/cn'
+
+export default function Spinner({
+  size = 'md',
+  className,
+}: {
+  size?: 'sm' | 'md' | 'lg'
+  className?: string
+}) {
+  const sizes = { sm: 'h-4 w-4', md: 'h-6 w-6', lg: 'h-10 w-10' }
+  return (
+    <div
+      className={cn(
+        'inline-block animate-spin rounded-full border-2 border-slate-300 border-t-emerald-600',
+        sizes[size],
+        className
+      )}
+    />
+  )
+}
+</file>
+
+<file path="src/components/AppLayout.tsx">
+import { useState } from 'react'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useAuthStore } from '../store/authStore'
+import Button from './ui/Button'
+
+const NAV_ITEMS = [
+  { key: '/registrations', label: 'Duyệt đăng ký' },
+  { key: '/blocklist', label: 'Duyệt blocklist' },
+  { key: '/alerts', label: 'Cảnh báo vi phạm' },
+  { key: '/', label: 'Tổng quan' },
+]
+
+export default function AppLayout() {
+  const nav = useNavigate()
+  const loc = useLocation()
+  const { user, logout } = useAuthStore()
+  const [drawerOpen, setDrawerOpen] = useState(false)
+
+  const handleLogout = () => {
+    logout()
+    nav('/login', { replace: true })
+  }
+
+  const closeDrawer = () => setDrawerOpen(false)
+
+  const NavList = ({ onClick }: { onClick?: () => void }) => (
+    <nav className="p-3 space-y-1">
+      {NAV_ITEMS.map((it) => {
+        const active = loc.pathname === it.key
+        return (
+          <Link
+            key={it.key}
+            to={it.key}
+            onClick={onClick}
+            className={`block px-3 py-2 rounded-lg text-sm transition-colors ${
+              active
+                ? 'bg-emerald-50 text-emerald-700 font-medium'
+                : 'text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {it.label}
+          </Link>
+        )
+      })}
+    </nav>
+  )
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      {/* Top header */}
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
+        <div className="flex items-center justify-between h-14 px-4">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setDrawerOpen(true)}
+              className="lg:hidden p-1.5 rounded-lg hover:bg-slate-100"
+              aria-label="Mở menu"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            <span className="font-semibold text-emerald-700 tracking-tight">BẢO VỆ QUÂN NHÂN</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="hidden sm:block text-sm text-slate-600">
+              {user?.fullName} · <span className="text-slate-400">{user?.role}</span>
+            </span>
+            <Button variant="secondary" size="sm" onClick={handleLogout}>
+              Đăng xuất
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile drawer */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-slate-900/50" onClick={closeDrawer} />
+          <aside className="relative w-64 h-full bg-white shadow-xl">
+            <div className="flex items-center justify-between px-4 h-14 border-b border-slate-200">
+              <span className="font-semibold text-emerald-700">MENU</span>
+              <button onClick={closeDrawer} className="p-1.5 rounded-lg hover:bg-slate-100" aria-label="Đóng">
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <NavList onClick={closeDrawer} />
+          </aside>
+        </div>
+      )}
+
+      {/* Content + Desktop sidebar */}
+      <div className="flex">
+        <aside className="hidden lg:block w-60 shrink-0 border-r border-slate-200 bg-white min-h-[calc(100vh-3.5rem)]">
+          <NavList />
+        </aside>
+        <main className="flex-1 p-4 sm:p-6 min-w-0">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  )
+}
+</file>
+
+<file path="src/hooks/useAlertWebSocket.ts">
+import { useEffect, useRef } from 'react'
+import { buildWsUrl } from '../lib/config'
+
+export interface WsPayload {
+  type: string
+  alertId: number
+  severity?: string
+  eventType?: string
+  domain?: string | null
+  soldierName?: string
+  serviceNumber?: string
+  unitName?: string
+  deviceModel?: string
+  occurredAt?: string
+  originalCb1?: string
+  reason?: string
+}
+
+interface Options {
+  token: string | null
+  onMessage: (payload: WsPayload) => void
+  onStatusChange?: (connected: boolean) => void
+}
+
+/**
+ * WebSocket tới /ws/alerts với reconnect exponential backoff
+ * (1s, 2s, 4s, 8s, 16s, 30s max).
+ */
+export function useAlertWebSocket({ token, onMessage, onStatusChange }: Options) {
+  const onMessageRef = useRef(onMessage)
+  const onStatusRef = useRef(onStatusChange)
+  useEffect(() => { onMessageRef.current = onMessage }, [onMessage])
+  useEffect(() => { onStatusRef.current = onStatusChange }, [onStatusChange])
+
+  useEffect(() => {
+    if (!token) return
+
+    let ws: WebSocket | null = null
+    let closed = false
+    let attempts = 0
+    let timer: ReturnType<typeof setTimeout> | null = null
+
+    const connect = () => {
+      if (closed) return
+      ws = new WebSocket(buildWsUrl('/ws/alerts', token))
+
+      ws.onopen = () => {
+        attempts = 0
+        onStatusRef.current?.(true)
+      }
+
+      ws.onmessage = (ev) => {
+        try {
+          onMessageRef.current(JSON.parse(ev.data) as WsPayload)
+        } catch {
+          /* bỏ qua message không phải JSON */
+        }
+      }
+
+      ws.onclose = () => {
+        onStatusRef.current?.(false)
+        if (closed) return
+        const delay = Math.min(30_000, 1_000 * 2 ** attempts)
+        attempts += 1
+        timer = setTimeout(connect, delay)
+      }
+
+      ws.onerror = () => { ws?.close() }
+    }
+
+    connect()
+
+    return () => {
+      closed = true
+      if (timer) clearTimeout(timer)
+      ws?.close()
+    }
+  }, [token])
+}
+</file>
+
+<file path="src/lib/cn.ts">
+export function cn(...classes: (string | false | null | undefined)[]): string {
+  return classes.filter(Boolean).join(' ')
+}
+</file>
+
+<file path="src/lib/config.ts">
+const FALLBACK_API = 'http://localhost:8080'
+
+export const API_BASE =
+  (import.meta.env.VITE_API_URL as string | undefined) || FALLBACK_API
+
+/** Trả về URL WebSocket đầy đủ có token. Hỗ trợ wss:// khi HTTPS. */
+export function buildWsUrl(path: string, token: string): string {
+  const override = import.meta.env.VITE_WS_URL as string | undefined
+  const base = override
+    ? override.replace(/\/+$/, '')
+    : (() => {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+        const host = window.location.host || 'localhost:8080'
+        return `${proto}//${host}`
+      })()
+  return `${base}${path}?token=${encodeURIComponent(token)}`
+}
+</file>
+
+<file path="src/pages/AlertDashboard.tsx">
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { alertApi, type AlertItem } from '../api/alert'
+import { useAuthStore } from '../store/authStore'
+import { useAlertWebSocket, type WsPayload } from '../hooks/useAlertWebSocket'
+import Badge from '../components/ui/Badge'
+import Button from '../components/ui/Button'
+import Card from '../components/ui/Card'
+import Input from '../components/ui/Input'
+import Modal from '../components/ui/Modal'
+import Spinner from '../components/ui/Spinner'
+
+export default function AlertDashboard() {
+  const { jwt, user } = useAuthStore()
+  const [items, setItems] = useState<AlertItem[]>([])
+  const [status, setStatus] = useState('NEW')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [connected, setConnected] = useState(false)
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission>(
+    typeof Notification !== 'undefined' ? Notification.permission : 'denied'
+  )
+
+  const [selected, setSelected] = useState<AlertItem | null>(null)
+  const [actionType, setActionType] = useState<'ACK' | 'CONFISCATE' | null>(null)
+  const [note, setNote] = useState('')
+  const [handlingForm, setHandlingForm] = useState('')
+
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const statusRef = useRef(status)
+  useEffect(() => { statusRef.current = status }, [status])
+
+  // ---- Data loading ----
+  const loadData = useCallback(async (s: string) => {
+    setLoading(true)
+    setError(null)
+    try {
+      setItems(await alertApi.list(s))
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } }
+      setError(e.response?.data?.message || 'Lỗi tải dữ liệu')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const t = setTimeout(() => { loadData(status) }, 0)
+    return () => clearTimeout(t)
+  }, [status, loadData])
+
+  // ---- Audio ----
+  useEffect(() => { audioRef.current = new Audio('/beep.mp3') }, [])
+
+  // ---- Notification permission (phải từ user gesture) ----
+  const requestNotifications = async () => {
+    if (typeof Notification === 'undefined') return
+    const p = await Notification.requestPermission()
+    setNotifPerm(p)
+  }
+
+  // ---- WS message handler ----
+  const handleWsMessage = useCallback((payload: WsPayload) => {
+    audioRef.current?.play().catch(() => {})
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      new Notification(`CẢNH BÁO ${payload.severity ?? ''}`, {
+        body: `${payload.soldierName ?? ''} - ${payload.eventType ?? ''}`,
+      })
+    }
+    if (payload.type === 'NEW_ALERT') {
+      if (statusRef.current === 'NEW') loadData('NEW')
+    } else if (payload.type === 'ESCALATED_TO_CB2') {
+      setStatus('ESCALATED')
+      loadData('ESCALATED')
+    } else if (payload.type === 'ACKED' || payload.type === 'CONFISCATED') {
+      // đồng bộ khi CB khác xử lý
+      loadData(statusRef.current)
+    }
+  }, [loadData])
+
+  useAlertWebSocket({
+    token: jwt,
+    onMessage: handleWsMessage,
+    onStatusChange: setConnected,
+  })
+
+  // ---- Action ----
+  const handleAction = async () => {
+    if (!selected || !actionType) return
+    try {
+      if (actionType === 'ACK') {
+        await alertApi.ack(selected.id, note)
+      } else {
+        await alertApi.confiscate(selected.id, handlingForm, note)
+      }
+      setSelected(null); setNote(''); setHandlingForm(''); setActionType(null)
+      loadData(statusRef.current)
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } }
+      alert(e.response?.data?.message || 'Lỗi xử lý')
+    }
+  }
+
+  const getSeverityColor = (s: string) => s === 'RED' ? 'red' : 'orange'
+  const getEventName = (t: string) => {
+    const map: Record<string, string> = {
+      DELIBERATE_ACCESS: 'Cố tình truy cập',
+      VPN_OFF: 'Tắt VPN',
+      ADMIN_OFF: 'Tắt quyền quản trị',
+      HEARTBEAT_LOST_15: 'Mất liên lạc > 15p',
+    }
+    return map[t] || t
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center flex-wrap gap-2">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">Cảnh báo vi phạm</h1>
+          <p className="text-xs text-slate-500 flex items-center gap-2">
+            <span>{user?.username} ({user?.role}) · ID {user?.id}</span>
+            <span className={`inline-block w-2 h-2 rounded-full ${connected ? 'bg-emerald-500' : 'bg-red-500'}`} />
+            <span>{connected ? 'Realtime' : 'Mất kết nối'}</span>
+          </p>
+        </div>
+
+        <div className="flex gap-2 flex-wrap items-center">
+          {notifPerm !== 'granted' && (
+            <Button size="sm" variant="secondary" onClick={requestNotifications}>
+              Bật thông báo
+            </Button>
+          )}
+          {['NEW', 'ESCALATED', 'ACKED', 'CONFISCATED'].map((s) => (
+            <button
+              key={s}
+              onClick={() => setStatus(s)}
+              className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
+                status === s
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white text-slate-700 border-slate-300'
+              }`}
+            >
+              {s === 'NEW' ? 'Mới'
+                : s === 'ESCALATED' ? 'Chuyển cấp'
+                : s === 'ACKED' ? 'Đã nhận'
+                : 'Đã thu máy'}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error && <div className="p-3 bg-red-50 text-red-700 text-sm rounded-lg">{error}</div>}
+
+      <Card className="overflow-hidden">
+        {loading ? (
+          <div className="p-10 flex justify-center"><Spinner size="lg" /></div>
+        ) : items.length === 0 ? (
+          <div className="p-10 text-center text-slate-500">Không có cảnh báo nào</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="text-left px-4 py-3 font-medium">ID</th>
+                  <th className="text-left px-4 py-3 font-medium">Mức độ</th>
+                  <th className="text-left px-4 py-3 font-medium">Hành vi</th>
+                  <th className="text-left px-4 py-3 font-medium">Quân nhân</th>
+                  <th className="text-left px-4 py-3 font-medium">Đơn vị</th>
+                  <th className="text-left px-4 py-3 font-medium">Thời gian</th>
+                  <th className="text-right px-4 py-3 font-medium">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((a) => (
+                  <tr key={a.id} className="border-b border-slate-100 hover:bg-slate-50">
+                    <td className="px-4 py-3 text-slate-500">#{a.id}</td>
+                    <td className="px-4 py-3">
+                      <Badge color={getSeverityColor(a.severity)}>{a.severity}</Badge>
+                    </td>
+                    <td className="px-4 py-3 font-medium">{getEventName(a.eventType)}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium">{a.soldierName}</div>
+                      <div className="text-xs text-slate-500">{a.serviceNumber}</div>
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">{a.unitName}</td>
+                    <td className="px-4 py-3 text-slate-500">
+                      {new Date(a.occurredAt).toLocaleString('vi-VN')}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {(a.status === 'NEW' || a.status === 'ESCALATED') && (
+                        <div className="inline-flex gap-2">
+                          <Button size="sm" onClick={() => { setSelected(a); setActionType('ACK') }}>
+                            Đã nhận
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => { setSelected(a); setActionType('CONFISCATE') }}
+                          >
+                            Thu máy
+                          </Button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Modal
+        open={!!selected && !!actionType}
+        title={actionType === 'ACK' ? 'Xác nhận đã nhận cảnh báo' : 'Ghi nhận thu máy'}
+        onClose={() => setSelected(null)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setSelected(null)}>Hủy</Button>
+            <Button variant={actionType === 'CONFISCATE' ? 'danger' : 'primary'} onClick={handleAction}>
+              Xác nhận
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-sm">
+            Quân nhân: <b>{selected?.soldierName}</b> ({selected?.serviceNumber})
+          </p>
+          {actionType === 'CONFISCATE' && (
+            <Input
+              label="Hình thức xử lý (VD: Tịch thu thiết bị)"
+              value={handlingForm}
+              onChange={(e) => setHandlingForm(e.target.value)}
+            />
+          )}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Ghi chú</label>
+            <textarea
+              className="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              rows={3}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
+        </div>
+      </Modal>
+    </div>
+  )
+}
+</file>
+
+<file path="src/pages/BlocklistPage.tsx">
+import { useEffect, useState, type FormEvent } from 'react'
+import { blocklistApi, type Proposal } from '../api/blocklist'
+import Badge from '../components/ui/Badge'
+import Button from '../components/ui/Button'
+import Card from '../components/ui/Card'
+import Input from '../components/ui/Input'
+import Spinner from '../components/ui/Spinner'
+
+const CATEGORIES = ['GAMBLING', 'BETTING', 'SCAM', 'DRUG']
+const FILTERS = [
+  { value: 'PENDING', label: 'Chờ duyệt' },
+  { value: 'ACTIVE', label: 'Đã duyệt' },
+  { value: 'REJECTED', label: 'Từ chối' },
+]
+
+function statusColor(s: string) {
+  if (s === 'ACTIVE') return 'green' as const
+  if (s === 'REJECTED') return 'red' as const
+  return 'blue' as const
+}
+
+export default function BlocklistPage() {
+  const [items, setItems] = useState<Proposal[]>([])
+  const [status, setStatus] = useState('PENDING')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [actingId, setActingId] = useState<number | null>(null)
+
+  const [domain, setDomain] = useState('')
+  const [category, setCategory] = useState(CATEGORIES[0])
+  const [note, setNote] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [successMsg, setSuccessMsg] = useState<string | null>(null)
+
+  const load = async (s: string) => {
+    setLoading(true)
+    setError(null)
+    try {
+      setItems(await blocklistApi.proposals(s))
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Không tải được dữ liệu')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load(status)
+  }, [status])
+
+  const onPropose = async (e: FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setSuccessMsg(null)
+    setSubmitting(true)
+    try {
+      const created = await blocklistApi.propose(domain.trim(), category, note.trim())
+      setSuccessMsg(`Đã đề xuất: ${created.domain}`)
+      setDomain('')
+      setNote('')
+      if (status === 'PENDING') await load('PENDING')
+    } catch (e2) {
+      const er = e2 as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Lỗi đề xuất')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const onApprove = async (id: number) => {
+    setActingId(id)
+    setError(null)
+    try {
+      await blocklistApi.approve(id)
+      await load(status)
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Lỗi duyệt')
+    } finally {
+      setActingId(null)
+    }
+  }
+
+  const onReject = async (id: number) => {
+    setActingId(id)
+    setError(null)
+    try {
+      await blocklistApi.reject(id)
+      await load(status)
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Lỗi từ chối')
+    } finally {
+      setActingId(null)
+    }
+  }
+
+  const ActionButtons = ({ p }: { p: Proposal }) =>
+    p.status !== 'PENDING' ? (
+      <span className="text-slate-400 text-xs">—</span>
+    ) : (
+      <div className="inline-flex gap-1.5">
+        <Button size="sm" onClick={() => onApprove(p.id)} loading={actingId === p.id}>
+          Duyệt
+        </Button>
+        <Button size="sm" variant="danger" onClick={() => onReject(p.id)}>
+          Từ chối
+        </Button>
+      </div>
+    )
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-semibold text-slate-900">Duyệt blocklist</h1>
+
+      <Card title="Đề xuất domain mới">
+        <form onSubmit={onPropose} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+          <Input
+            label="Domain"
+            value={domain}
+            onChange={(e) => setDomain(e.target.value)}
+            placeholder="vidu.com"
+            required
+          />
+          <div className="w-full">
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Nhóm</label>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Input
+            label="Ghi chú"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Không bắt buộc"
+          />
+          <Button type="submit" loading={submitting} className="w-full sm:w-auto">
+            Đề xuất
+          </Button>
+        </form>
+        {successMsg && (
+          <div className="mt-3 p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-sm text-emerald-700">
+            {successMsg}
+          </div>
+        )}
+      </Card>
+
+      {error && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {FILTERS.map((f) => (
+          <button
+            key={f.value}
+            onClick={() => setStatus(f.value)}
+            className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
+              status === f.value
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      <Card className="overflow-hidden">
+        {loading ? (
+          <div className="py-16 flex justify-center">
+            <Spinner size="lg" />
+          </div>
+        ) : items.length === 0 ? (
+          <div className="py-16 text-center text-slate-500">Không có mục nào</div>
+        ) : (
+          <>
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="text-left px-4 py-2 font-medium">ID</th>
+                    <th className="text-left px-4 py-2 font-medium">Domain</th>
+                    <th className="text-left px-4 py-2 font-medium">Nhóm</th>
+                    <th className="text-left px-4 py-2 font-medium">Trạng thái</th>
+                    <th className="text-left px-4 py-2 font-medium">Version</th>
+                    <th className="text-right px-4 py-2 font-medium">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((p) => (
+                    <tr key={p.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/50">
+                      <td className="px-4 py-2.5 text-slate-500">#{p.id}</td>
+                      <td className="px-4 py-2.5 font-mono font-medium text-slate-900">{p.domain}</td>
+                      <td className="px-4 py-2.5">
+                        <Badge>{p.category}</Badge>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Badge color={statusColor(p.status)}>{p.status}</Badge>
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-600">{p.versionAdded ?? '—'}</td>
+                      <td className="px-4 py-2.5 text-right">
+                        <ActionButtons p={p} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="md:hidden divide-y divide-slate-100">
+              {items.map((p) => (
+                <div key={p.id} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono font-medium text-slate-900 break-all">{p.domain}</div>
+                      <div className="text-xs text-slate-500">
+                        #{p.id} · {p.category}
+                      </div>
+                    </div>
+                    <Badge color={statusColor(p.status)}>{p.status}</Badge>
+                  </div>
+                  <div className="text-xs text-slate-500">Version: {p.versionAdded ?? '—'}</div>
+                  {p.status === 'PENDING' && (
+                    <div className="pt-1">
+                      <ActionButtons p={p} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </Card>
+    </div>
+  )
+}
+</file>
+
+<file path="src/pages/Dashboard.tsx">
+import { useEffect, useState } from 'react'
+import { Users, Smartphone, AlertTriangle, UserPlus, ChevronRight } from 'lucide-react'
+import { dashboardApi, type DashboardStats } from '../api/dashboard'
+import { useNavigate } from 'react-router-dom'
+import Card from '../components/ui/Card'
+import Spinner from '../components/ui/Spinner'
+
+export default function Dashboard() {
+  const [stats, setStats] = useState<DashboardStats | null>(null)
+  const [loading, setLoading] = useState(true)
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    dashboardApi.getStats()
+      .then(data => setStats(data))
+      .catch(err => console.error("Lỗi tải thống kê", err))
+      .finally(() => setLoading(false))
+  }, [])
+
+  if (loading) return <div className="p-20 flex justify-center"><Spinner size="lg" /></div>
+  if (!stats) return <div className="p-10 text-red-500">Không thể tải dữ liệu tổng quan.</div>
+
+  const statCards = [
+    {
+      title: 'Tổng Quân Nhân',
+      value: stats.totalSoldiers,
+      icon: <Users className="w-8 h-8 text-blue-600" />,
+      bg: 'bg-blue-50',
+      border: 'border-blue-100',
+      path: '/registrations' // Có thể trỏ đến trang quản lý quân số nếu có
+    },
+    {
+      title: 'Thiết bị Hoạt động',
+      value: stats.activeDevices,
+      icon: <Smartphone className="w-8 h-8 text-emerald-600" />,
+      bg: 'bg-emerald-50',
+      border: 'border-emerald-100',
+      path: '/registrations'
+    },
+    {
+      title: 'Cảnh báo chờ xử lý',
+      value: stats.pendingAlerts,
+      icon: <AlertTriangle className="w-8 h-8 text-red-600" />,
+      bg: 'bg-red-50',
+      border: 'border-red-100',
+      path: '/alerts'
+    },
+    {
+      title: 'Đăng ký chờ duyệt',
+      value: stats.pendingRegistrations,
+      icon: <UserPlus className="w-8 h-8 text-amber-600" />,
+      bg: 'bg-amber-50',
+      border: 'border-amber-100',
+      path: '/registrations'
+    }
+  ]
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">Tổng quan hệ thống</h1>
+        <p className="text-sm text-slate-500 mt-1">Cập nhật lúc: {new Date().toLocaleString('vi-VN')}</p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {statCards.map((card, idx) => (
+          <Card 
+            key={idx} 
+            className={`p-5 cursor-pointer hover:shadow-md transition-shadow border ${card.border}`}
+            onClick={() => navigate(card.path)}
+          >
+            <div className="flex justify-between items-start">
+              <div>
+                <p className="text-sm font-medium text-slate-600 mb-1">{card.title}</p>
+                <h3 className="text-3xl font-bold text-slate-900">{card.value}</h3>
+              </div>
+              <div className={`p-3 rounded-xl ${card.bg}`}>
+                {card.icon}
+              </div>
+            </div>
+            <div className="mt-4 flex items-center text-xs font-medium text-slate-500 hover:text-slate-800">
+              Xem chi tiết <ChevronRight className="w-4 h-4 ml-1" />
+            </div>
+          </Card>
+        ))}
+      </div>
+
+      {/* Vùng hiển thị biểu đồ hoặc danh sách vi phạm gần đây (nếu muốn nâng cấp) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
+        <Card className="p-6">
+          <h2 className="text-lg font-semibold text-slate-900 mb-4">Quy định an toàn</h2>
+          <ul className="space-y-3 text-sm text-slate-600">
+            <li className="flex items-start">
+              <span className="text-emerald-500 mr-2">✓</span>
+              Chỉ bật bảo vệ vào 2 ngày cuối tuần (Thứ 7, Chủ Nhật).
+            </li>
+            <li className="flex items-start">
+              <span className="text-emerald-500 mr-2">✓</span>
+              Cảnh báo đỏ phải được xử lý trong vòng 30 phút để tránh chuyển cấp lên CB2.
+            </li>
+            <li className="flex items-start">
+              <span className="text-emerald-500 mr-2">✓</span>
+              Nếu quân nhân báo "Chặn nhằm", hãy kiểm tra lại danh sách tên miền.
+            </li>
+          </ul>
+        </Card>
+
+        <Card className="p-6 bg-emerald-600 text-white">
+          <h2 className="text-lg font-semibold mb-2">Trạng thái máy chủ</h2>
+          <div className="flex items-center space-x-2 mt-4">
+            <span className="w-3 h-3 bg-green-300 rounded-full animate-pulse"></span>
+            <span className="font-medium">Hệ thống đang hoạt động ổn định</span>
+          </div>
+          <p className="text-emerald-100 text-sm mt-2">
+            Tất cả các kết nối WebSocket từ máy Cán bộ đều đang được duy trì.
+          </p>
+        </Card>
+      </div>
+    </div>
+  )
+}
+</file>
+
+<file path="src/pages/Login.tsx">
+import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { authApi } from '../api/auth'
+import { useAuthStore } from '../store/authStore'
+import Button from '../components/ui/Button'
+import Input from '../components/ui/Input'
+
+export default function Login() {
+  const nav = useNavigate()
+  const setLogin = useAuthStore((s) => s.setLogin)
+
+  const [step, setStep] = useState<1 | 2>(1)
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [sessionToken, setSessionToken] = useState('')
+  const [devOtp, setDevOtp] = useState<string | null>(null)
+  const [otp, setOtp] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const onLogin = async (e: FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setLoading(true)
+    try {
+      const res = await authApi.login({ username, password })
+      setSessionToken(res.sessionToken)
+      setDevOtp(res.devOtpCode)
+      setStep(2)
+    } catch (err) {
+      const e2 = err as { response?: { data?: { message?: string } } }
+      setError(e2.response?.data?.message || 'Đăng nhập thất bại')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const onOtp = async (e: FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setLoading(true)
+    try {
+      const res = await authApi.verifyOtp(sessionToken, otp)
+      localStorage.setItem('jwt', res.accessToken)
+      const user = await authApi.me()
+      setLogin(res.accessToken, user)
+      nav('/registrations', { replace: true })
+    } catch (err) {
+      localStorage.removeItem('jwt')
+      const e2 = err as { response?: { data?: { message?: string } } }
+      setError(e2.response?.data?.message || 'OTP sai hoặc đã hết hạn')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 p-4">
+      <div className="w-full max-w-sm bg-white rounded-2xl shadow-lg p-6 sm:p-8">
+        <div className="text-center mb-6">
+          <div className="text-2xl font-bold text-emerald-700 mb-1">BẢO VỆ QUÂN NHÂN</div>
+          <div className="text-sm text-slate-500">Hệ thống quản trị cán bộ</div>
+        </div>
+
+        {error && (
+          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {step === 1 && (
+          <form onSubmit={onLogin} className="space-y-4">
+            <Input
+              label="Tài khoản"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+              autoFocus
+              required
+            />
+            <Input
+              label="Mật khẩu"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+            <Button type="submit" loading={loading} className="w-full">
+              Đăng nhập
+            </Button>
+          </form>
+        )}
+
+        {step === 2 && (
+          <form onSubmit={onOtp} className="space-y-4">
+            <div className="text-sm text-slate-600">
+              Tài khoản: <span className="font-medium text-slate-900">{username}</span>
+            </div>
+            {devOtp && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+                Mã OTP (dev): <span className="font-mono font-bold">{devOtp}</span>
+              </div>
+            )}
+            <Input
+              label="Mã OTP (6 số)"
+              inputMode="numeric"
+              maxLength={6}
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+              autoFocus
+              required
+            />
+            <Button type="submit" loading={loading} disabled={otp.length !== 6} className="w-full">
+              Xác nhận
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setStep(1)
+                setOtp('')
+                setError(null)
+              }}
+              className="w-full"
+            >
+              Quay lại
+            </Button>
+          </form>
+        )}
+      </div>
+    </div>
+  )
+}
+</file>
+
+<file path="src/pages/RegistrationList.tsx">
+import { useEffect, useState } from 'react'
+import { registrationApi, type RegistrationItem } from '../api/registration'
+import Badge from '../components/ui/Badge'
+import Button from '../components/ui/Button'
+import Card from '../components/ui/Card'
+import Modal from '../components/ui/Modal'
+import Spinner from '../components/ui/Spinner'
+
+const FILTERS = [
+  { value: 'PENDING', label: 'Chờ duyệt' },
+  { value: 'ROSTER_MISMATCH', label: 'Không khớp QS' },
+  { value: 'APPROVED', label: 'Đã duyệt' },
+  { value: 'REJECTED', label: 'Từ chối' },
+]
+
+function statusColor(s: string) {
+  if (s === 'APPROVED') return 'green' as const
+  if (s === 'REJECTED') return 'red' as const
+  if (s === 'ROSTER_MISMATCH') return 'orange' as const
+  return 'blue' as const
+}
+
+export default function RegistrationList() {
+  const [items, setItems] = useState<RegistrationItem[]>([])
+  const [status, setStatus] = useState('PENDING')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [rejecting, setRejecting] = useState<RegistrationItem | null>(null)
+  const [reason, setReason] = useState('')
+  const [actingId, setActingId] = useState<number | null>(null)
+
+  const load = async (s: string) => {
+    setLoading(true)
+    setError(null)
+    try {
+      setItems(await registrationApi.list(s))
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Không tải được dữ liệu')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load(status)
+  }, [status])
+
+  const onApprove = async (id: number) => {
+    setActingId(id)
+    setError(null)
+    try {
+      await registrationApi.approve(id)
+      await load(status)
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Lỗi duyệt')
+    } finally {
+      setActingId(null)
+    }
+  }
+
+  const onReject = async () => {
+    if (!rejecting) return
+    setActingId(rejecting.id)
+    setError(null)
+    try {
+      await registrationApi.reject(rejecting.id, reason)
+      setRejecting(null)
+      setReason('')
+      await load(status)
+    } catch (e) {
+      const er = e as { response?: { data?: { message?: string } } }
+      setError(er.response?.data?.message || 'Lỗi từ chối')
+    } finally {
+      setActingId(null)
+    }
+  }
+
+  const ActionButtons = ({ r }: { r: RegistrationItem }) =>
+    r.status === 'APPROVED' || r.status === 'REJECTED' ? (
+      <span className="text-slate-400 text-xs">—</span>
+    ) : (
+      <div className="inline-flex gap-1.5">
+        <Button size="sm" onClick={() => onApprove(r.id)} loading={actingId === r.id}>
+          Duyệt
+        </Button>
+        <Button size="sm" variant="danger" onClick={() => setRejecting(r)}>
+          Từ chối
+        </Button>
+      </div>
+    )
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-xl font-semibold text-slate-900 mb-3">Duyệt đăng ký</h1>
+        <div className="flex flex-wrap gap-2">
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              onClick={() => setStatus(f.value)}
+              className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
+                status === f.value
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <Card className="overflow-hidden">
+        {loading ? (
+          <div className="py-16 flex justify-center">
+            <Spinner size="lg" />
+          </div>
+        ) : items.length === 0 ? (
+          <div className="py-16 text-center text-slate-500">Không có đơn nào</div>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="text-left px-4 py-2 font-medium">ID</th>
+                    <th className="text-left px-4 py-2 font-medium">Họ tên</th>
+                    <th className="text-left px-4 py-2 font-medium">Số hiệu</th>
+                    <th className="text-left px-4 py-2 font-medium">Đơn vị</th>
+                    <th className="text-left px-4 py-2 font-medium">Máy</th>
+                    <th className="text-left px-4 py-2 font-medium">Trạng thái</th>
+                    <th className="text-right px-4 py-2 font-medium">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((r) => (
+                    <tr key={r.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/50">
+                      <td className="px-4 py-2.5 text-slate-500">#{r.id}</td>
+                      <td className="px-4 py-2.5 font-medium text-slate-900">{r.soldierName}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{r.serviceNumber}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{r.unitName}</td>
+                      <td className="px-4 py-2.5 text-slate-600">{r.deviceModel}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex gap-1 flex-wrap">
+                          <Badge color={statusColor(r.status)}>{r.status}</Badge>
+                          {!r.rosterMatch && <Badge color="orange">Không khớp</Badge>}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <ActionButtons r={r} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile cards */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {items.map((r) => (
+                <div key={r.id} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-medium text-slate-900">{r.soldierName}</div>
+                      <div className="text-xs text-slate-500">
+                        #{r.id} · {r.serviceNumber}
+                      </div>
+                    </div>
+                    <Badge color={statusColor(r.status)}>{r.status}</Badge>
+                  </div>
+                  <div className="text-sm text-slate-600">
+                    {r.unitName} · {r.deviceModel}
+                  </div>
+                  {!r.rosterMatch && <Badge color="orange">Không khớp quân số</Badge>}
+                  {r.status !== 'APPROVED' && r.status !== 'REJECTED' && (
+                    <div className="pt-2">
+                      <ActionButtons r={r} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </Card>
+
+      <Modal
+        open={!!rejecting}
+        title={`Từ chối: ${rejecting?.soldierName ?? ''}`}
+        onClose={() => {
+          setRejecting(null)
+          setReason('')
+        }}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setRejecting(null)
+                setReason('')
+              }}
+            >
+              Hủy
+            </Button>
+            <Button variant="danger" onClick={onReject} loading={actingId === rejecting?.id}>
+              Từ chối
+            </Button>
+          </>
+        }
+      >
+        <label className="block text-sm font-medium text-slate-700 mb-1.5">Lý do</label>
+        <textarea
+          rows={3}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+          placeholder="Nhập lý do từ chối"
+        />
+      </Modal>
+    </div>
+  )
+}
+</file>
+
+<file path="src/store/authStore.ts">
+import { create } from 'zustand'
+import { type MeResponse } from '../api/auth'
+
+function base64UrlDecode(str: string): string {
+  let b64 = str.replace(/-/g, '+').replace(/_/g, '/')
+  while (b64.length % 4) b64 += '='
+  return atob(b64)
+}
+
+function isJwtExpired(jwt: string): boolean {
+  try {
+    const payload = JSON.parse(base64UrlDecode(jwt.split('.')[1])) as { exp?: number }
+    if (!payload.exp) return false
+    return payload.exp * 1000 < Date.now() + 30_000
+  } catch {
+    return true
+  }
+}
+
+function readInitialJwt(): string | null {
+  const jwt = localStorage.getItem('jwt')
+  if (!jwt) return null
+  if (isJwtExpired(jwt)) {
+    localStorage.removeItem('jwt')
+    localStorage.removeItem('user')
+    return null
+  }
+  return jwt
+}
+
+function readInitialUser(): MeResponse | null {
+  try {
+    const raw = localStorage.getItem('user')
+    return raw ? (JSON.parse(raw) as MeResponse) : null
+  } catch {
+    return null
+  }
+}
+
+interface AuthState {
+  jwt: string | null
+  user: MeResponse | null
+  setLogin: (jwt: string, user: MeResponse) => void
+  setUser: (user: MeResponse) => void
+  logout: () => void
+}
+
+export const useAuthStore = create<AuthState>((set) => {
+  const initialJwt = readInitialJwt()
+  const initialUser = initialJwt ? readInitialUser() : null
+
+  return {
+    jwt: initialJwt,
+    user: initialUser,
+    setLogin: (jwt, user) => {
+      localStorage.setItem('jwt', jwt)
+      localStorage.setItem('user', JSON.stringify(user))
+      set({ jwt, user })
+    },
+    setUser: (user) => {
+      localStorage.setItem('user', JSON.stringify(user))
+      set({ user })
+    },
+    logout: () => {
+      localStorage.removeItem('jwt')
+      localStorage.removeItem('user')
+      set({ jwt: null, user: null })
+    },
+  }
+})
+</file>
+
+<file path="src/App.tsx">
+import { type ReactElement, useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import Login from './pages/Login'
+import AppLayout from './components/AppLayout'
+import RegistrationList from './pages/RegistrationList'
+import BlocklistPage from './pages/BlocklistPage'
+import AlertDashboard from './pages/AlertDashboard'
+import { useAuthStore } from './store/authStore'
+import { authApi } from './api/auth'
+import Spinner from './components/ui/Spinner'
+import Dashboard from './pages/Dashboard'
+
+function RequireAuth({ children }: { children: ReactElement }) {
+  const jwt = useAuthStore((s) => s.jwt)
+  const user = useAuthStore((s) => s.user)
+  const setUser = useAuthStore((s) => s.setUser)
+  const logout = useAuthStore((s) => s.logout)
+
+  const needsHydration = !!jwt && !user
+
+  useEffect(() => {
+    if (!needsHydration) return
+    let cancelled = false
+    authApi
+      .me()
+      .then((u) => {
+        if (!cancelled) setUser(u)
+      })
+      .catch(() => {
+        if (!cancelled) logout()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [needsHydration, setUser, logout])
+
+  if (!jwt) return <Navigate to="/login" replace />
+  if (needsHydration) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Spinner size="lg" />
+      </div>
+    )
+  }
+  return children
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route
+          element={
+            <RequireAuth>
+              <AppLayout />
+            </RequireAuth>
+          }
+        >
+          <Route path="/registrations" element={<RegistrationList />} />
+          <Route path="/blocklist" element={<BlocklistPage />} />
+          <Route path="/alerts" element={<AlertDashboard />} />
+          <Route path="/" element={<Dashboard />} /> 
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  )
+}
+</file>
+
+<file path="src/index.css">
+@import "tailwindcss";
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html, body, #root {
+  min-height: 100vh;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+</file>
+
+<file path="src/main.tsx">
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import App from './App'
+import './index.css'
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)
+</file>
+
+<file path=".env.development">
+VITE_API_BASE=http://localhost:8080
+VITE_WS_BASE=ws://localhost:8080
+</file>
+
+<file path=".gitignore">
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+</file>
+
+<file path="Dockerfile">
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM nginx:1.27-alpine
+COPY --from=build /app/dist /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+EXPOSE 80
+</file>
+
+<file path="eslint.config.js">
+import js from '@eslint/js'
+import globals from 'globals'
+import reactHooks from 'eslint-plugin-react-hooks'
+import reactRefresh from 'eslint-plugin-react-refresh'
+import tseslint from 'typescript-eslint'
+import { defineConfig, globalIgnores } from 'eslint/config'
+
+export default defineConfig([
+  globalIgnores(['dist']),
+  {
+    files: ['**/*.{ts,tsx}'],
+    extends: [
+      js.configs.recommended,
+      tseslint.configs.recommended,
+      reactHooks.configs.flat.recommended,
+      reactRefresh.configs.vite,
+    ],
+    languageOptions: {
+      globals: globals.browser,
+    },
+  },
+])
+</file>
+
+<file path="index.html">
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>web-admin</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+</file>
+
+<file path="nginx.conf">
+server {
+  listen 80;
+  root /usr/share/nginx/html;
+  index index.html;
+
+  # SPA fallback
+  location / {
+    try_files $uri $uri/ /index.html;
+  }
+
+  # Proxy API sang backend container
+  location /api/ {
+    proxy_pass http://backend:8080/api/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 60s;
+  }
+
+  # Uploads
+  location /uploads/ {
+    proxy_pass http://backend:8080/uploads/;
+  }
+}
+</file>
+
+<file path="package.json">
+{
+  "name": "web-admin",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "eslint .",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "axios": "^1.21.1",
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "eslint": "^10.15.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.14.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.73.0",
+    "vite": "^8.4.0"
+  }
+}
+</file>
+
+<file path="README.md">
+# React + TypeScript + Vite
+
+This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+
+Currently, two official plugins are available:
+
+- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
+- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+
+## React Compiler
+
+The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+
+## Expanding the ESLint configuration
+
+If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+
+```js
+export default defineConfig([
+  globalIgnores(['dist']),
+  {
+    files: ['**/*.{ts,tsx}'],
+    extends: [
+      // Other configs...
+
+      // Remove tseslint.configs.recommended and replace with this
+      tseslint.configs.recommendedTypeChecked,
+      // Alternatively, use this for stricter rules
+      tseslint.configs.strictTypeChecked,
+      // Optionally, add this for stylistic rules
+      tseslint.configs.stylisticTypeChecked,
+
+      // Other configs...
+    ],
+    languageOptions: {
+      parserOptions: {
+        project: ['./tsconfig.node.json', './tsconfig.app.json'],
+        tsconfigRootDir: import.meta.dirname,
+      },
+      // other options...
+    },
+  },
+])
+
+```
+
+You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+
+```js
+// eslint.config.js
+import reactX from 'eslint-plugin-react-x'
+import reactDom from 'eslint-plugin-react-dom'
+
+export default defineConfig([
+  globalIgnores(['dist']),
+  {
+    files: ['**/*.{ts,tsx}'],
+    extends: [
+      // Other configs...
+      // Enable lint rules for React
+      reactX.configs['recommended-typescript'],
+      // Enable lint rules for React DOM
+      reactDom.configs.recommended,
+    ],
+    languageOptions: {
+      parserOptions: {
+        project: ['./tsconfig.node.json', './tsconfig.app.json'],
+        tsconfigRootDir: import.meta.dirname,
+      },
+      // other options...
+    },
+  },
+])
+
+```
+</file>
+
+<file path="tsconfig.app.json">
+{
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
+    "target": "es2023",
+    "lib": ["ES2023", "DOM"],
+    "module": "esnext",
+    "types": ["vite/client"],
+    "allowArbitraryExtensions": true,
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+
+    /* Linting */
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src"]
+}
+</file>
+
+<file path="tsconfig.json">
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" }
+  ]
+}
+</file>
+
+<file path="tsconfig.node.json">
+{
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
+    "target": "es2023",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "module": "nodenext",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+
+    /* Linting */
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["vite.config.ts"]
+}
+</file>
+
+<file path="vite.config.ts">
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+})
+</file>
+
+</files>

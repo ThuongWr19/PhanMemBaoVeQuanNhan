@@ -8,6 +8,7 @@ import AlertDashboard from './pages/AlertDashboard'
 import { useAuthStore } from './store/authStore'
 import { authApi } from './api/auth'
 import Spinner from './components/ui/Spinner'
+import Dashboard from './pages/Dashboard'
 
 function RequireAuth({ children }: { children: ReactElement }) {
   const jwt = useAuthStore((s) => s.jwt)
@@ -59,7 +60,7 @@ export default function App() {
           <Route path="/registrations" element={<RegistrationList />} />
           <Route path="/blocklist" element={<BlocklistPage />} />
           <Route path="/alerts" element={<AlertDashboard />} />
-          <Route path="/" element={<Navigate to="/alerts" replace />} />
+          <Route path="/" element={<Dashboard />} /> 
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

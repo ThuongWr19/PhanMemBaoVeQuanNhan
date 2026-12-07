@@ -7,25 +7,19 @@ const NAV_ITEMS = [
   { key: '/registrations', label: 'Duyệt đăng ký' },
   { key: '/blocklist', label: 'Duyệt blocklist' },
   { key: '/alerts', label: 'Cảnh báo vi phạm' },
+  { key: '/', label: 'Tổng quan' },
 ]
 
-export default function AppLayout() {
-  const nav = useNavigate()
-  const loc = useLocation()
-  const { user, logout } = useAuthStore()
-  const [drawerOpen, setDrawerOpen] = useState(false)
+interface NavListProps {
+  pathname: string
+  onClick?: () => void
+}
 
-  const handleLogout = () => {
-    logout()
-    nav('/login', { replace: true })
-  }
-
-  const closeDrawer = () => setDrawerOpen(false)
-
-  const NavList = ({ onClick }: { onClick?: () => void }) => (
+function NavList({ pathname, onClick }: NavListProps) {
+  return (
     <nav className="p-3 space-y-1">
       {NAV_ITEMS.map((it) => {
-        const active = loc.pathname === it.key
+        const active = pathname === it.key
         return (
           <Link
             key={it.key}
@@ -43,6 +37,20 @@ export default function AppLayout() {
       })}
     </nav>
   )
+}
+
+export default function AppLayout() {
+  const nav = useNavigate()
+  const loc = useLocation()
+  const { user, logout } = useAuthStore()
+  const [drawerOpen, setDrawerOpen] = useState(false)
+
+  const handleLogout = () => {
+    logout()
+    nav('/login', { replace: true })
+  }
+
+  const closeDrawer = () => setDrawerOpen(false)
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -85,7 +93,7 @@ export default function AppLayout() {
                 </svg>
               </button>
             </div>
-            <NavList onClick={closeDrawer} />
+            <NavList pathname={loc.pathname} onClick={closeDrawer} />
           </aside>
         </div>
       )}
@@ -93,7 +101,7 @@ export default function AppLayout() {
       {/* Content + Desktop sidebar */}
       <div className="flex">
         <aside className="hidden lg:block w-60 shrink-0 border-r border-slate-200 bg-white min-h-[calc(100vh-3.5rem)]">
-          <NavList />
+          <NavList pathname={loc.pathname} />
         </aside>
         <main className="flex-1 p-4 sm:p-6 min-w-0">
           <Outlet />
