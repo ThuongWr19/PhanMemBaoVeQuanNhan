@@ -4,14 +4,65 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/slate_50">
+    android:background="@color/bg_warm">
 
-    <com.google.android.material.appbar.MaterialToolbar
+    <!-- Header Quân nhân -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:background="@color/emerald_600"
-        app:title="@string/main_title"
-        app:titleTextColor="@color/white"/>
+        android:layout_height="wrap_content"
+        android:background="@color/white"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tvAvatarInitials"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:gravity="center"
+            android:text="QN"
+            android:textStyle="bold"
+            android:textColor="@color/olive_700"
+            android:background="@drawable/bg_circle_olive"/>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/tvSoldierName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Quân nhân"
+                android:textStyle="bold"
+                android:textSize="16sp"
+                android:textColor="@color/text_primary"/>
+            <TextView
+                android:id="@+id/tvSoldierUnit"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Đơn vị"
+                android:textSize="12sp"
+                android:textColor="@color/text_secondary"/>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvApprovalBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:text="Đã duyệt"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:textColor="@color/olive_700"
+            android:background="@drawable/bg_badge_olive"/>
+    </LinearLayout>
+
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/border_subtle"/>
 
     <ScrollView
         android:layout_width="match_parent"
@@ -24,200 +75,252 @@
             android:orientation="vertical"
             android:padding="16dp">
 
+            <!-- Card Bảo vệ & Đồng hồ khung cuối tuần -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardProtectionHero"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardCornerRadius="12dp"
-                app:cardElevation="1dp">
-
+                android:layout_marginBottom="12dp"
+                app:cardCornerRadius="14dp"
+                app:cardBackgroundColor="@color/olive_700"
+                app:strokeWidth="0dp">
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:padding="16dp">
-
                     <TextView
-                        android:id="@+id/tvStatus"
-                        android:layout_width="match_parent"
+                        android:id="@+id/tvHeroLabel"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Sẵn sàng"
-                        android:textColor="@color/slate_900"
-                        android:textSize="15sp"
-                        android:textStyle="bold"
-                        android:layout_marginBottom="8dp"/>
-
-                    <TextView
-                        android:id="@+id/tvBlocklist"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/slate_700"
-                        android:layout_marginBottom="4dp"
-                        android:text="Blocklist: v0 — 0 domain"/>
-
-                    <TextView
-                        android:id="@+id/tvMachine"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/slate_500"
+                        android:text="● Bảo vệ đang bật"
+                        android:textColor="@color/olive_100"
                         android:textSize="12sp"
-                        android:text="Chưa đăng ký máy"/>
-
-                    <ImageView
-                        android:id="@+id/ivQrCode"
-                        android:layout_width="150dp"
-                        android:layout_height="150dp"
-                        android:layout_gravity="center_horizontal"
-                        android:layout_marginTop="8dp"
-                        android:background="@color/white"/>
-
+                        android:textStyle="bold"/>
                     <TextView
-                        android:id="@+id/tvRegisterStatus"
-                        android:layout_width="match_parent"
+                        android:id="@+id/tvCountdown"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:textColor="@color/slate_500"
+                        android:text="Còn 1 ngày 6 giờ"
+                        android:textColor="@color/white"
+                        android:textSize="26sp"
+                        android:textStyle="bold"
+                        android:layout_marginTop="4dp"/>
+                    <TextView
+                        android:id="@+id/tvWindowRange"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Khung cuối tuần: 00:00 Thứ 7 → 23:59 Chủ nhật"
+                        android:textColor="@color/olive_100"
                         android:textSize="12sp"
                         android:layout_marginTop="2dp"/>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- Lưới 2x2 Trạng thái hệ thống -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="8dp">
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="4dp"
+                    app:cardCornerRadius="10dp"
+                    app:strokeColor="@color/border_subtle"
+                    app:strokeWidth="1dp"
+                    app:cardBackgroundColor="@color/white">
+                    <LinearLayout android:padding="12dp" android:orientation="vertical"
+                        android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <TextView android:text="Chặn web (VPN)" android:textSize="11sp"
+                            android:textColor="@color/text_secondary" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+                        <TextView android:id="@+id/tvVpnTile" android:text="Đang bật" android:textStyle="bold"
+                            android:textColor="@color/olive_700" android:textSize="14sp" android:layout_marginTop="2dp"
+                            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    app:cardCornerRadius="10dp"
+                    app:strokeColor="@color/border_subtle"
+                    app:strokeWidth="1dp"
+                    app:cardBackgroundColor="@color/white">
+                    <LinearLayout android:padding="12dp" android:orientation="vertical"
+                        android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <TextView android:text="Quyền quản trị" android:textSize="11sp"
+                            android:textColor="@color/text_secondary" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+                        <TextView android:id="@+id/tvAdminTile" android:text="Đang bật" android:textStyle="bold"
+                            android:textColor="@color/olive_700" android:textSize="14sp" android:layout_marginTop="2dp"
+                            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="12dp">
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="4dp"
+                    app:cardCornerRadius="10dp"
+                    app:strokeColor="@color/border_subtle"
+                    app:strokeWidth="1dp"
+                    app:cardBackgroundColor="@color/white">
+                    <LinearLayout android:padding="12dp" android:orientation="vertical"
+                        android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <TextView android:text="Danh sách chặn" android:textSize="11sp"
+                            android:textColor="@color/text_secondary" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+                        <TextView android:id="@+id/tvBlocklistTile" android:text="Bản v0" android:textStyle="bold"
+                            android:textColor="@color/text_primary" android:textSize="14sp" android:layout_marginTop="2dp"
+                            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    app:cardCornerRadius="10dp"
+                    app:strokeColor="@color/border_subtle"
+                    app:strokeWidth="1dp"
+                    app:cardBackgroundColor="@color/white">
+                    <LinearLayout android:padding="12dp" android:orientation="vertical"
+                        android:layout_width="match_parent" android:layout_height="wrap_content">
+                        <TextView android:text="Kết nối máy chủ" android:textSize="11sp"
+                            android:textColor="@color/text_secondary" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+                        <TextView android:id="@+id/tvServerTile" android:text="Tốt" android:textStyle="bold"
+                            android:textColor="@color/olive_700" android:textSize="14sp" android:layout_marginTop="2dp"
+                            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+
+            <!-- Ghi nhận của tôi tuần này (A-17) -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                app:cardCornerRadius="12dp"
+                app:strokeColor="@color/border_subtle"
+                app:strokeWidth="1dp"
+                app:cardBackgroundColor="@color/white">
+                <LinearLayout android:padding="14dp" android:orientation="vertical"
+                    android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Ghi nhận của tôi tuần này"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary"
+                        android:layout_marginBottom="6dp"/>
+                    <TextView
+                        android:id="@+id/tvPersonalEvents"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Chưa có ghi nhận nào trong tuần này."
+                        android:textSize="13sp"
+                        android:textColor="@color/text_secondary"/>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Mã QR kiểm tra cho cán bộ (A-17) -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
                 app:cardCornerRadius="12dp"
-                app:cardElevation="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
+                app:strokeColor="@color/border_subtle"
+                app:strokeWidth="1dp"
+                app:cardBackgroundColor="@color/white">
+                <LinearLayout android:padding="14dp" android:orientation="horizontal" android:gravity="center_vertical"
+                    android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <ImageView
+                        android:id="@+id/ivQrCode"
+                        android:layout_width="96dp"
+                        android:layout_height="96dp"
+                        android:background="@color/white"/>
+                    <LinearLayout
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:text="Blocklist"
-                        android:textStyle="bold"
-                        android:layout_marginBottom="8dp"
-                        android:textColor="@color/slate_900"/>
-
-                    <FrameLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSync"
-                            android:layout_width="match_parent"
-                            android:layout_height="48dp"
-                            android:text="@string/btn_sync_blocklist"
-                            app:cornerRadius="10dp"
-                            app:backgroundTint="@color/emerald_600"/>
-                        <ProgressBar
-                            android:id="@+id/progress"
-                            android:layout_width="24dp"
-                            android:layout_height="24dp"
-                            android:layout_gravity="center"
-                            android:visibility="gone"/>
-                    </FrameLayout>
+                        android:layout_weight="1"
+                        android:layout_marginStart="14dp"
+                        android:orientation="vertical">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Mã kiểm tra cho cán bộ"
+                            android:textStyle="bold"
+                            android:textColor="@color/text_primary"/>
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Đưa mã này khi cán bộ rà soát để xác nhận đúng người, đúng máy."
+                            android:textSize="12sp"
+                            android:textColor="@color/text_secondary"
+                            android:layout_marginTop="2dp"/>
+                        <TextView
+                            android:id="@+id/tvMachineCode"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="—"
+                            android:fontFamily="monospace"
+                            android:textStyle="bold"
+                            android:textSize="11sp"
+                            android:textColor="@color/olive_700"
+                            android:layout_marginTop="4dp"/>
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <com.google.android.material.card.MaterialCardView
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardCornerRadius="12dp"
-                app:cardElevation="1dp">
-
-                <LinearLayout
+                android:layout_marginBottom="8dp">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCheckUpdate"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
+                    android:layout_height="48dp"
+                    android:text="Kiểm tra cập nhật từ cán bộ"
+                    app:cornerRadius="10dp"/>
+                <ProgressBar
+                    android:id="@+id/progress"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:visibility="gone"/>
+            </FrameLayout>
 
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Đăng ký &amp; kiểm tra"
-                        android:textStyle="bold"
-                        android:layout_marginBottom="8dp"
-                        android:textColor="@color/slate_900"/>
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRegister"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:text="@string/btn_register"
-                        android:layout_marginBottom="8dp"
-                        app:cornerRadius="10dp"
-                        app:backgroundTint="@color/emerald_600"/>
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnCheck"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:text="@string/btn_check_status"
-                        android:enabled="false"
-                        app:cornerRadius="10dp"/>
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnAdmin"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:text="Cấp quyền quản trị"
-                        app:cornerRadius="10dp" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnActionVpn"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                app:cardCornerRadius="12dp"
-                app:cardElevation="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="VPN bảo vệ"
-                        android:textStyle="bold"
-                        android:layout_marginBottom="8dp"
-                        android:textColor="@color/slate_900"/>
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnVpn"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:text="@string/btn_vpn_on"
-                        app:cornerRadius="10dp"
-                        app:backgroundTint="@color/emerald_600"/>
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnStopVpn"
-                        android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:text="@string/btn_vpn_off"
-                        android:visibility="gone"
-                        app:cornerRadius="10dp"
-                        app:backgroundTint="@color/red_600"/>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
+                android:layout_height="48dp"
+                android:text="Bật bảo vệ ngay"
+                android:visibility="gone"
+                app:backgroundTint="@color/olive_700"
+                app:cornerRadius="10dp"/>
 
             <TextView
+                android:id="@+id/tvOfficerMode"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="Mẹo: giữ 3 giây vào dòng trạng thái để đổi server API"
-                android:textSize="11sp"
-                android:textColor="@color/slate_500"
-                android:gravity="center"/>
+                android:layout_marginTop="12dp"
+                android:padding="10dp"
+                android:gravity="center"
+                android:text="Chế độ Cán bộ: Đăng nhập rà soát &amp; nhận cảnh báo"
+                android:textSize="12sp"
+                android:textColor="@color/text_secondary"/>
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

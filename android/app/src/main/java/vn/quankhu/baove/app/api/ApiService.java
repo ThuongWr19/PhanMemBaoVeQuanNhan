@@ -51,4 +51,9 @@ public interface ApiService {
 
     @POST("/api/cb1/alerts/{id}/confiscate")
     Call<Void> confiscateAlert(@Header("Authorization") String bearerToken, @Path("id") long id, @Body java.util.Map<String, String> body);
+
+    @GET("/api/cb1/registrations")
+    Call<List<vn.quankhu.baove.app.api.dto.RegistrationListItemDto>> getRegistrations(
+            @Header("Authorization") String bearerToken,
+            @retrofit2.http.Query("status") String status);
 }

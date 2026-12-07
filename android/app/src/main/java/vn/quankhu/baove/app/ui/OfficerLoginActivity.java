@@ -91,7 +91,8 @@ public class OfficerLoginActivity extends AppCompatActivity {
                         startService(serviceIntent);
                     }
 
-                    finish(); // Đóng màn hình login
+                    startActivity(new Intent(OfficerLoginActivity.this, OfficerReviewActivity.class));
+                    finish();
                 } else {
                     Toast.makeText(OfficerLoginActivity.this, "Sai OTP", Toast.LENGTH_SHORT).show();
                 }

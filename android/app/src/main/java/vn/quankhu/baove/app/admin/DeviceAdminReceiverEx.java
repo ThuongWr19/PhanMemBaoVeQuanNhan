@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.util.Log;
 
 import vn.quankhu.baove.app.data.EventQueue;
+import vn.quankhu.baove.app.ui.ProtectionOffActivity;
+import vn.quankhu.baove.app.util.Prefs;
 
 public class DeviceAdminReceiverEx extends DeviceAdminReceiver {
     private static final String TAG = "AdminReceiver";
@@ -14,7 +16,8 @@ public class DeviceAdminReceiverEx extends DeviceAdminReceiver {
     public CharSequence onDisableRequested(Context context, Intent intent) {
         EventQueue.enqueue(context, "ADMIN_OFF", "RED",
                 null, null, "{\"via\":\"onDisableRequested\"}");
-        return "Hành vi này sẽ được báo cán bộ.";
+        Prefs.appendPersonalEvent(context, "• Yêu cầu tắt quyền quản trị (Đã báo cán bộ)");
+        return "Hành vi này sẽ được báo ngay cho cán bộ đại đội.";
     }
 
     @Override
@@ -22,6 +25,14 @@ public class DeviceAdminReceiverEx extends DeviceAdminReceiver {
         Log.w(TAG, "Device admin disabled");
         EventQueue.enqueue(context, "ADMIN_OFF", "RED",
                 null, null, "{\"via\":\"onDisabled\"}");
+        Prefs.appendPersonalEvent(context, "• Đã tắt quyền quản trị (Đã báo cán bộ)");
+
+        Intent i = new Intent(context, ProtectionOffActivity.class);
+        i.putExtra("behavior", "Tắt quyền quản trị thiết bị");
+        i.putExtra("occurredAtMs", System.currentTimeMillis());
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        try { context.startActivity(i); } catch (Exception ignored) {}
+
         super.onDisabled(context, intent);
     }
 

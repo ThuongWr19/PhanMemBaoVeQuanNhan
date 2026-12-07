@@ -96,8 +96,9 @@ public class LocalVpnService extends VpnService {
         }
 
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            EventQueue.enqueue(this, "VPN_OFF", "RED", null, null,
-                    "{\"via\":\"user_stop\"}");
+            EventQueue.enqueue(this, "VPN_OFF", "RED", null, null, "{\"via\":\"user_stop\"}");
+            Prefs.appendPersonalEvent(this, "• Tắt VPN bảo vệ (Đã báo cán bộ)");
+            showProtectionOffAlert("Tắt VPN chặn web");
             stopVpn();
             return START_NOT_STICKY;
         }
@@ -116,8 +117,9 @@ public class LocalVpnService extends VpnService {
 
     @Override public void onRevoke() {
         Log.w(TAG, "VPN revoked by system");
-        EventQueue.enqueue(this, "VPN_OFF", "RED", null, null,
-                "{\"via\":\"onRevoke\"}");
+        EventQueue.enqueue(this, "VPN_OFF", "RED", null, null, "{\"via\":\"onRevoke\"}");
+        Prefs.appendPersonalEvent(this, "• Ngắt kết nối VPN (Đã báo cán bộ)");
+        showProtectionOffAlert("Tắt VPN hoặc bị ứng dụng VPN khác chiếm quyền");
         stopVpn();
         super.onRevoke();
     }
@@ -268,32 +270,36 @@ public class LocalVpnService extends VpnService {
 
                 boolean blocked = BlocklistFilter.isBlocked(q.domain, blocklistCache);
 
-                byte[] response = new byte[0];
                 if (blocked) {
                     blockedCount.incrementAndGet();
                     Log.i(TAG, "BLOCKED " + q.domain);
-
-                    showBlockNotification(q.domain);
 
                     Rule2Min.Result r = Rule2Min.get().onBlockedQuery(currentWindowKey());
                     switch (r) {
                         case BLOCKED_VISIT:
                             EventQueue.enqueue(this, "BLOCKED_VISIT", "RECORD", q.domain, null, "{}");
+                            Prefs.appendPersonalEvent(this, "• Chặn truy cập: " + q.domain + " (Vào nhầm)");
                             break;
                         case DELIBERATE_ACCESS:
                             EventQueue.enqueue(this, "DELIBERATE_ACCESS", "RED", q.domain, null, "{}");
+                            Prefs.appendPersonalEvent(this, "• CẢNH BÁO ĐỎ: Cố tình vào " + q.domain);
                             updateNotification();
                             break;
                         case NAIVE_REPEAT_3:
                             EventQueue.enqueue(this, "NAIVE_REPEAT_3", "YELLOW", q.domain, null, "{}");
+                            Prefs.appendPersonalEvent(this, "• Cảnh báo vàng: Vào nhầm ≥ 3 lần");
                             break;
                         case NONE:
                         default: break;
                     }
 
-                    response = DnsPacket.nxdomain(q);
+                    showBlockNotification(q.domain, "Web cấm");
+
+                    byte[] response = DnsPacket.nxdomain(q);
                     byte[] replyIp = IpPacket.buildIpv4Udp(ip.dstIp, ip.srcIp, 53, srcPort, response);
-                    out.write(replyIp);
+                    synchronized (out) {
+                        out.write(replyIp);
+                    }
                 } else {
                     final byte[] finalDnsData = dnsData;
                     final int finalDnsLen = dnsLen;
@@ -302,20 +308,16 @@ public class LocalVpnService extends VpnService {
                     final int finalSrcPort = srcPort;
                     dnsExecutor.execute(() -> {
                         byte[] realResponse = forwardDns(finalDnsData, finalDnsLen);
-                        if(realResponse != null){
-                            try{
+                        if (realResponse != null) {
+                            try {
                                 byte[] reply = IpPacket.buildIpv4Udp(finalSrcIp, finalDstIp, 53, finalSrcPort, realResponse);
-                                synchronized (out){
+                                synchronized (out) {
                                     out.write(reply);
                                 }
-                            } catch (Exception ignored){}
+                            } catch (Exception ignored) {}
                         }
                     });
-
                 }
-
-                byte[] replyIp = IpPacket.buildIpv4Udp(ip.dstIp, ip.srcIp, 53, srcPort, response);
-                out.write(replyIp);
             } catch (Exception e) {
                 if (!running) break;
                 Log.w(TAG, "loop err", e);
@@ -414,26 +416,54 @@ public class LocalVpnService extends VpnService {
                 .build();
     }
 
-    private void showBlockNotification(String domain){
+    private void showBlockNotification(String domain, String category) {
         long now = System.currentTimeMillis();
-        if(now - lastNotificationTime < 15_000L)
-            return;
+        Prefs.saveLastBlocked(this, domain, category, now);
+
+        if (now - lastNotificationTime < 15_000L) return;
         lastNotificationTime = now;
 
-        Intent open = new Intent(this, MainActivity.class);
-        PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Intent open = new Intent(this, vn.quankhu.baove.app.ui.BlockedWarningActivity.class);
+        open.putExtra("domain", domain);
+        open.putExtra("category", category);
+        open.putExtra("occurredAtMs", now);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+
+        PendingIntent pi = PendingIntent.getActivity(this, 10, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, "block_alert_channel")
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("TRUY CẬP BỊ CHẶN")
-                .setContentText("Trang " + domain + " bị cấm. Nếu cố tình vào lại trong 2 phút, hệ thống sẽ báo cáo cán bộ!")
-                .setStyle(new NotificationCompat.BigTextStyle().bigText("Trang " + domain + " bị cấm. Nếu cố tình vào lại trong 2 phút, hệ thống sẽ báo cán bộ!"))
+                .setContentTitle("TRUY CẬP BỊ CHẶN: " + domain)
+                .setContentText("Nếu tiếp tục vào trang cấm trong 2 phút, hệ thống sẽ báo cán bộ!")
+                .setStyle(new NotificationCompat.BigTextStyle()
+                        .bigText("Trang " + domain + " bị cấm. Chạm để xem đồng hồ 2 phút hoặc báo chặn nhầm."))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(pi)
                 .setAutoCancel(true);
 
         NotificationManager nm = getSystemService(NotificationManager.class);
-        if(nm != null) nm.notify((int) System.currentTimeMillis(), b.build());
+        if (nm != null) nm.notify((int) (now % 10000), b.build());
+    }
+
+    private void showProtectionOffAlert(String behavior) {
+        Intent i = new Intent(this, vn.quankhu.baove.app.ui.ProtectionOffActivity.class);
+        i.putExtra("behavior", behavior);
+        i.putExtra("occurredAtMs", System.currentTimeMillis());
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        try { startActivity(i); } catch (Exception ignored) {}
+
+        PendingIntent pi = PendingIntent.getActivity(this, 11, i,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, "block_alert_channel")
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle("BẢO VỆ ĐÃ BỊ TẮT")
+                .setContentText(behavior + " — Đã báo về cán bộ đại đội.")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(pi)
+                .setAutoCancel(true);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) nm.notify(2002, b.build());
     }
 
     private boolean isWeekend(){

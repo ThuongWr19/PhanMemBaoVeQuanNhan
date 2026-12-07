@@ -11,9 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.text.InputType;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -24,6 +22,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import org.json.JSONObject;
 
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -57,80 +56,99 @@ public class AlertScreenActivity extends AppCompatActivity {
 
         setContentView(R.layout.activity_alert_screen);
 
-        TextView tvInfo = findViewById(R.id.tvInfo);
-        Button btnAck = findViewById(R.id.btnAck);
-        Button btnConfiscate = findViewById(R.id.btnConfiscate);
+        TextView tvHeaderTime = findViewById(R.id.tvAlertHeaderTime);
+        TextView tvTitle = findViewById(R.id.tvAlertTitle);
+        TextView tvInitials = findViewById(R.id.tvSoldierInitials);
+        TextView tvName = findViewById(R.id.tvSoldierName);
+        TextView tvUnit = findViewById(R.id.tvSoldierUnit);
+        TextView tvDevice = findViewById(R.id.tvDeviceInfo);
+        TextView tvDomain = findViewById(R.id.tvDomainInfo);
+        TextView tvServiceNo = findViewById(R.id.tvViolationHint);
 
         String payloadStr = getIntent().getStringExtra("payload");
-
         try {
             JSONObject json = new JSONObject(payloadStr);
             alertId = json.optLong("alertId");
-            String soldierName = json.optString("soldierName");
-            String unitName = json.optString("unitName");
-            String eventType = json.optString("eventType");
-            String domain = json.optString("domain");
+            String soldierName = json.optString("soldierName", "Quân nhân");
+            String unitName = json.optString("unitName", "");
+            String eventType = json.optString("eventType", "");
+            String domain = json.optString("domain", "");
+            String deviceModel = json.optString("deviceModel", "");
+            String serviceNumber = json.optString("serviceNumber", "");
+            String occurredAt = json.optString("occurredAt", "");
 
-            tvInfo.setText("Quân nhân: " + soldierName + "\n" +
-                    "Đơn vị: " + unitName + "\n" +
-                    "Hành vi: " + eventType + "\n" +
-                    "Tên miền: " + domain);
-        } catch (Exception e) {
-            tvInfo.setText("Lỗi đọc dữ liệu cảnh báo");
-        }
+            String timePart = occurredAt.length() >= 16 ? occurredAt.substring(11, 16) : "--:--";
+            tvHeaderTime.setText("CẢNH BÁO ĐỎ · " + timePart);
+            tvTitle.setText(mapEventTitle(eventType));
+            tvInitials.setText(soldierName.isEmpty() ? "QN" : soldierName.substring(0, 1).toUpperCase());
+            tvName.setText(soldierName);
+            tvUnit.setText(unitName);
+            tvDevice.setText(deviceModel);
+            tvDomain.setText((domain == null || domain.equals("null") || domain.isEmpty()) ? "Can thiệp hệ thống" : domain);
+            tvServiceNo.setText(serviceNumber);
+        } catch (Exception ignored) {}
 
         playAlarmAndVibrate();
 
-        // Nút Đã nhận (Không cần nhập ghi chú)
-        btnAck.setOnClickListener(v -> {
+        findViewById(R.id.btnAck).setOnClickListener(v -> {
             stopAlarmAndVibrate();
             sendAction(alertId, false, null, null);
         });
 
-        // Nút Thu máy (Hiện Dialog nhập lý do)
-        btnConfiscate.setOnClickListener(v -> {
+        findViewById(R.id.btnConfiscate).setOnClickListener(v -> {
             stopAlarmAndVibrate();
             showConfiscateDialog();
         });
+
+        findViewById(R.id.btnCallSoldier).setOnClickListener(v -> {
+            stopAlarmAndVibrate();
+            startActivity(new Intent(Intent.ACTION_DIAL));
+        });
     }
 
-    // Hàm hiện Dialog nhập lý do/hình thức xử lý
-    private void showConfiscateDialog() {
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("Ghi nhận thu máy");
+    private String mapEventTitle(String type) {
+        switch (type) {
+            case "DELIBERATE_ACCESS": return "Cố tình truy cập web cấm";
+            case "VPN_OFF": return "Tắt VPN chặn web";
+            case "ADMIN_OFF": return "Tắt quyền quản trị thiết bị";
+            case "HEARTBEAT_LOST_15": return "Mất liên lạc > 15 phút";
+            default: return type;
+        }
+    }
 
+    private void showConfiscateDialog() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(50, 20, 50, 20);
+        layout.setPadding(48, 24, 48, 12);
 
         final EditText etForm = new EditText(this);
-        etForm.setHint("Hình thức xử lý (VD: Tịch thu 1 tuần)");
+        etForm.setHint("Hình thức xử lý (VD: Tịch thu thiết bị)");
         layout.addView(etForm);
 
         final EditText etNote = new EditText(this);
         etNote.setHint("Ghi chú thêm");
         layout.addView(etNote);
 
-        builder.setView(layout);
-
-        builder.setPositiveButton("Xác nhận", (dialog, which) -> {
-            String form = etForm.getText().toString().trim();
-            String note = etNote.getText().toString().trim();
-            if (form.isEmpty()) form = "Tịch thu thiết bị"; // Mặc định nếu bỏ trống
-            sendAction(alertId, true, form, note);
-        });
-        builder.setNegativeButton("Hủy", (dialog, which) -> playAlarmAndVibrate()); // Bật lại chuông nếu hủy
-        builder.setCancelable(false);
-        builder.show();
+        new AlertDialog.Builder(this)
+                .setTitle("Ghi nhận đã thu máy")
+                .setView(layout)
+                .setPositiveButton("Xác nhận", (d, w) -> {
+                    String form = etForm.getText().toString().trim();
+                    String note = etNote.getText().toString().trim();
+                    if (form.isEmpty()) form = "Tịch thu thiết bị";
+                    sendAction(alertId, true, form, note);
+                })
+                .setNegativeButton("Hủy", (d, w) -> playAlarmAndVibrate())
+                .setCancelable(false)
+                .show();
     }
 
     private void sendAction(long id, boolean isConfiscate, String form, String note) {
         String bearerJwt = "Bearer " + Prefs.getJwt(this);
         Map<String, String> body = new HashMap<>();
-
         if (note != null) body.put("note", note);
         if (isConfiscate) {
-            body.put("confiscatedAt", new java.util.Date().toInstant().toString());
+            body.put("confiscatedAt", Instant.now().toString());
             body.put("handlingForm", form);
         }
 
@@ -142,20 +160,17 @@ public class AlertScreenActivity extends AppCompatActivity {
             @Override
             public void onResponse(Call<Void> call, Response<Void> response) {
                 if (response.isSuccessful()) {
-                    Toast.makeText(AlertScreenActivity.this, "Đã gửi xử lý thành công", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(AlertScreenActivity.this, "Đã ghi nhận xử lý", Toast.LENGTH_SHORT).show();
                     finish();
                 } else if (response.code() == 401) {
-                    // XỬ LÝ LỖI HẾT HẠN JWT
                     Prefs.setJwt(AlertScreenActivity.this, null);
-                    Toast.makeText(AlertScreenActivity.this, "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại!", Toast.LENGTH_LONG).show();
                     startActivity(new Intent(AlertScreenActivity.this, OfficerLoginActivity.class));
                     finish();
                 } else {
-                    Toast.makeText(AlertScreenActivity.this, "Lỗi: " + response.code(), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(AlertScreenActivity.this, "Lỗi: HTTP " + response.code(), Toast.LENGTH_SHORT).show();
                     finish();
                 }
             }
-
             @Override
             public void onFailure(Call<Void> call, Throwable t) {
                 Toast.makeText(AlertScreenActivity.this, "Lỗi mạng: " + t.getMessage(), Toast.LENGTH_SHORT).show();

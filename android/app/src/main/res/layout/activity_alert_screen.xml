@@ -1,44 +1,175 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#B71C1C"
-    android:padding="24dp"
-    android:gravity="center">
+    android:background="@color/red_800"
+    android:padding="20dp">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="CẢNH BÁO VI PHẠM"
-        android:textColor="#FFFFFF"
-        android:textSize="28sp"
-        android:textStyle="bold"
-        android:layout_marginBottom="16dp"/>
-
-    <TextView
-        android:id="@+id/tvInfo"
+    <!-- Top Badge -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="#FFFFFF"
-        android:textSize="18sp"
-        android:lineSpacingExtra="8dp"
-        android:layout_marginBottom="32dp"/>
+        android:gravity="center"
+        android:layout_marginTop="16dp">
+        <TextView
+            android:id="@+id/tvAlertHeaderTime"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="5dp"
+            android:text="CẢNH BÁO ĐỎ · --:--"
+            android:textColor="@color/white"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:background="@color/red_900"/>
+    </LinearLayout>
 
-    <Button
-        android:id="@+id/btnAck"
+    <!-- Hành vi vi phạm -->
+    <TextView
+        android:id="@+id/tvAlertTitle"
         android:layout_width="match_parent"
-        android:layout_height="60dp"
-        android:text="ĐÃ NHẬN (Xử lý ngay)"
-        android:textSize="18sp"
-        android:backgroundTint="#4CAF50"/>
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center"
+        android:text="Tắt VPN chặn web"
+        android:textColor="@color/white"
+        android:textSize="26sp"
+        android:textStyle="bold"/>
 
-    <Button
+    <TextView
+        android:id="@+id/tvAlertSubtitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:text="Quân nhân vi phạm trong khung cuối tuần. Đề nghị xác minh và thu máy."
+        android:textColor="@color/red_100"
+        android:textSize="13sp"/>
+
+    <!-- Card thông tin Quân nhân -->
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        app:cardCornerRadius="14dp"
+        app:cardBackgroundColor="@color/white"
+        app:strokeWidth="0dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:layout_marginBottom="14dp">
+                <TextView
+                    android:id="@+id/tvSoldierInitials"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:gravity="center"
+                    android:text="QN"
+                    android:textStyle="bold"
+                    android:textColor="@color/red_800"
+                    android:background="@drawable/bg_circle_red"/>
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:orientation="vertical">
+                    <TextView
+                        android:id="@+id/tvSoldierName"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Nguyễn Văn An"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary"/>
+                    <TextView
+                        android:id="@+id/tvSoldierUnit"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Đại đội 1"
+                        android:textSize="12sp"
+                        android:textColor="@color/text_secondary"/>
+                </LinearLayout>
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/border_subtle" android:layout_marginBottom="12dp"/>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="8dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Máy" android:textColor="@color/text_secondary" android:textSize="13sp"/>
+                <TextView android:id="@+id/tvDeviceInfo" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textStyle="bold" android:textColor="@color/text_primary" android:textSize="13sp"/>
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="8dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Tên miền / Chi tiết" android:textColor="@color/text_secondary" android:textSize="13sp"/>
+                <TextView android:id="@+id/tvDomainInfo" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:textStyle="bold" android:textColor="@color/red_800" android:textSize="13sp"/>
+            </LinearLayout>
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Số hiệu" android:textColor="@color/text_secondary" android:textSize="13sp"/>
+                <TextView android:id="@+id/tvViolationHint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textStyle="bold" android:textColor="@color/text_primary" android:textSize="13sp"/>
+            </LinearLayout>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+
+    <!-- Nút chính: Ghi nhận đã thu máy -->
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/btnConfiscate"
         android:layout_width="match_parent"
-        android:layout_height="60dp"
-        android:layout_marginTop="16dp"
-        android:text="GHI NHẬN THU MÁY"
-        android:textSize="18sp"
-        android:backgroundTint="#212121"/>
+        android:layout_height="54dp"
+        android:text="Ghi nhận đã thu máy"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:textColor="@color/red_800"
+        app:backgroundTint="@color/white"
+        app:cornerRadius="12dp"/>
+
+    <!-- 2 nút phụ -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCallSoldier"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="6dp"
+            android:text="Gọi quân nhân"
+            android:textColor="@color/white"
+            app:strokeColor="@color/red_100"
+            app:cornerRadius="10dp"/>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAck"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:text="Đã nhận"
+            android:textColor="@color/white"
+            app:strokeColor="@color/red_100"
+            app:cornerRadius="10dp"/>
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:text="Chưa bấm 'Đã nhận' thì máy nhắc lại sau 5 phút. Quá 30 phút chuyển lên cấp trên."
+        android:textColor="@color/red_100"
+        android:textSize="11sp"/>
 </LinearLayout>
