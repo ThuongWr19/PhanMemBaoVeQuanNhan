@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
+import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
@@ -89,6 +90,15 @@ public class OfficerAlertService extends Service {
             @Override
             public void onFailure(WebSocket webSocket, Throwable t, okhttp3.Response response) {
                 Log.e("OfficerWS", "Lỗi kết nối: " + t.getMessage());
+
+                if(response != null && response.code() == 401){
+                    Log.e("OfficerWS", "JWT hết hạn. Dừng service");
+                    Prefs.setJwt(OfficerAlertService.this, null);
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(OfficerAlertService.this, "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại!", Toast.LENGTH_LONG).show());
+                    stopSelf();
+                    return;
+                }
+
                 new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
                         () -> connectWebSocket(Prefs.getJwt(OfficerAlertService.this)), 5000);
             }

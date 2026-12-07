@@ -2,6 +2,7 @@ package vn.quankhu.baove.app;
 
 import android.app.KeyguardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.media.AudioManager;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
@@ -10,11 +11,15 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.text.InputType;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import org.json.JSONObject;
@@ -26,6 +31,7 @@ import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
 import vn.quankhu.baove.app.api.ApiClient;
+import vn.quankhu.baove.app.ui.OfficerLoginActivity;
 import vn.quankhu.baove.app.util.Prefs;
 
 public class AlertScreenActivity extends AppCompatActivity {
@@ -38,7 +44,6 @@ public class AlertScreenActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // Bật sáng màn hình và hiển thị trên màn hình khóa
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true);
             setTurnScreenOn(true);
@@ -57,7 +62,6 @@ public class AlertScreenActivity extends AppCompatActivity {
         Button btnConfiscate = findViewById(R.id.btnConfiscate);
 
         String payloadStr = getIntent().getStringExtra("payload");
-        String bearerJwt = "Bearer " + Prefs.getJwt(this);
 
         try {
             JSONObject json = new JSONObject(payloadStr);
@@ -77,36 +81,84 @@ public class AlertScreenActivity extends AppCompatActivity {
 
         playAlarmAndVibrate();
 
-        btnAck.setOnClickListener(v -> sendAction("/api/cb1/alerts/" + alertId + "/ack", false));
-        btnConfiscate.setOnClickListener(v -> sendAction("/api/cb1/alerts/" + alertId + "/confiscate", true));
+        // Nút Đã nhận (Không cần nhập ghi chú)
+        btnAck.setOnClickListener(v -> {
+            stopAlarmAndVibrate();
+            sendAction(alertId, false, null, null);
+        });
+
+        // Nút Thu máy (Hiện Dialog nhập lý do)
+        btnConfiscate.setOnClickListener(v -> {
+            stopAlarmAndVibrate();
+            showConfiscateDialog();
+        });
     }
 
-    private void sendAction(String path, boolean isConfiscate) {
-        stopAlarmAndVibrate();
+    // Hàm hiện Dialog nhập lý do/hình thức xử lý
+    private void showConfiscateDialog() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Ghi nhận thu máy");
+
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(50, 20, 50, 20);
+
+        final EditText etForm = new EditText(this);
+        etForm.setHint("Hình thức xử lý (VD: Tịch thu 1 tuần)");
+        layout.addView(etForm);
+
+        final EditText etNote = new EditText(this);
+        etNote.setHint("Ghi chú thêm");
+        layout.addView(etNote);
+
+        builder.setView(layout);
+
+        builder.setPositiveButton("Xác nhận", (dialog, which) -> {
+            String form = etForm.getText().toString().trim();
+            String note = etNote.getText().toString().trim();
+            if (form.isEmpty()) form = "Tịch thu thiết bị"; // Mặc định nếu bỏ trống
+            sendAction(alertId, true, form, note);
+        });
+        builder.setNegativeButton("Hủy", (dialog, which) -> playAlarmAndVibrate()); // Bật lại chuông nếu hủy
+        builder.setCancelable(false);
+        builder.show();
+    }
+
+    private void sendAction(long id, boolean isConfiscate, String form, String note) {
         String bearerJwt = "Bearer " + Prefs.getJwt(this);
         Map<String, String> body = new HashMap<>();
-        body.put("note", "Xử lý từ App Cán bộ");
-        if (isConfiscate) body.put("handlingForm", "Tịch thu thiết bị");
 
-        // Gọi API bằng Retrofit (truyền động endpoint)
-        // Để đơn giản, ta dùng OkHttp trực tiếp hoặc ApiClient custom.
-        // Ở đây dùng tạm ApiClient có sẵn.
-        Call<Void> call;
+        if (note != null) body.put("note", note);
         if (isConfiscate) {
-            call = ApiClient.get(this).confiscateAlert(bearerJwt, alertId, body);
-        } else {
-            call = ApiClient.get(this).ackAlert(bearerJwt, alertId, body);
+            body.put("confiscatedAt", new java.util.Date().toInstant().toString());
+            body.put("handlingForm", form);
         }
+
+        Call<Void> call = isConfiscate
+                ? ApiClient.get(this).confiscateAlert(bearerJwt, id, body)
+                : ApiClient.get(this).ackAlert(bearerJwt, id, body);
 
         call.enqueue(new Callback<Void>() {
             @Override
             public void onResponse(Call<Void> call, Response<Void> response) {
-                Toast.makeText(AlertScreenActivity.this, "Đã gửi xử lý thành công", Toast.LENGTH_SHORT).show();
-                finish();
+                if (response.isSuccessful()) {
+                    Toast.makeText(AlertScreenActivity.this, "Đã gửi xử lý thành công", Toast.LENGTH_SHORT).show();
+                    finish();
+                } else if (response.code() == 401) {
+                    // XỬ LÝ LỖI HẾT HẠN JWT
+                    Prefs.setJwt(AlertScreenActivity.this, null);
+                    Toast.makeText(AlertScreenActivity.this, "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại!", Toast.LENGTH_LONG).show();
+                    startActivity(new Intent(AlertScreenActivity.this, OfficerLoginActivity.class));
+                    finish();
+                } else {
+                    Toast.makeText(AlertScreenActivity.this, "Lỗi: " + response.code(), Toast.LENGTH_SHORT).show();
+                    finish();
+                }
             }
+
             @Override
             public void onFailure(Call<Void> call, Throwable t) {
-                Toast.makeText(AlertScreenActivity.this, "Lỗi mạng!", Toast.LENGTH_SHORT).show();
+                Toast.makeText(AlertScreenActivity.this, "Lỗi mạng: " + t.getMessage(), Toast.LENGTH_SHORT).show();
                 finish();
             }
         });
@@ -123,9 +175,9 @@ public class AlertScreenActivity extends AppCompatActivity {
 
         vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
         if (vibrator != null && vibrator.hasVibrator()) {
-            long[] pattern = {0, 1000, 500, 1000, 500, 1000}; // Rung theo nhịp
+            long[] pattern = {0, 1000, 500, 1000, 500, 1000};
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0)); // 0 = lặp lại
+                vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0));
             } else {
                 vibrator.vibrate(pattern, 0);
             }

@@ -3,6 +3,7 @@ package vn.quankhu.baove.app;
 import android.Manifest;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -174,6 +175,10 @@ public class MainActivity extends AppCompatActivity {
         refreshMachineInfo();
         refreshVpnState();
 
+        if(isWeekend() && !Prefs.isVpnRunning(this)){
+            startVpn();
+        }
+
         pollHandler.post(pollRunnable);
 
         if (AdminManager.isActive(this)) {
@@ -190,10 +195,11 @@ public class MainActivity extends AppCompatActivity {
         if (running) {
             btnVpn.setVisibility(View.GONE);
             btnStopVpn.setVisibility(View.VISIBLE);
-            tvStatus.setText("VPN đang chạy");
+            tvStatus.setText("VPN đang chạy (Bảo vệ đang bật)");
         } else {
             btnVpn.setVisibility(View.VISIBLE);
             btnStopVpn.setVisibility(View.GONE);
+            tvStatus.setText("Sẵn sàng");
         }
     }
 
@@ -310,15 +316,13 @@ public class MainActivity extends AppCompatActivity {
 //            Toast.makeText(this, "Chỉ bật bảo vệ vào cuối tuần (T7, CN)", Toast.LENGTH_LONG).show();
 //            return;
 //        }
-
+        requestIgnoreBatteryOptimization();
         Intent i = new Intent(this, LocalVpnService.class);
         i.setAction(LocalVpnService.ACTION_START);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
         else startService(i);
-        vpnRunning = true;
-        btnVpn.setVisibility(View.GONE);
-        btnStopVpn.setVisibility(View.VISIBLE);
-        tvStatus.setText("VPN đang chạy");
+
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::refreshVpnState, 1000);
     }
 
     private void stopVpn() {
@@ -346,6 +350,18 @@ public class MainActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("Hủy", null)
                 .show();
+    }
+
+    private void requestIgnoreBatteryOptimization() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                Intent intent = new Intent();
+                intent.setAction(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                intent.setData(android.net.Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+            }
+        }
     }
 
     private boolean isWeekend() {

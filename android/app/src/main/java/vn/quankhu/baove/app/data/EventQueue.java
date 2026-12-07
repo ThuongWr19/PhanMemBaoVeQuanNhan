@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -25,6 +26,8 @@ public final class EventQueue {
     private static final long TTL_MS = 7L * 24 * 3600 * 1000;
     private static final AtomicBoolean uploading = new AtomicBoolean(false);
 
+    private static final ExecutorService executor = Executors.newSingleThreadExecutor();
+
     private EventQueue() {}
 
     public static String enqueue(Context ctx, String eventType, String severity,
@@ -36,7 +39,7 @@ public final class EventQueue {
                     domain, category,
                     Instant.now().toString(), detail,
                     System.currentTimeMillis());
-            Executors.newSingleThreadExecutor().execute(() -> {
+            executor.execute(() -> {
                 try {
                     AppDatabase.get(ctx).eventDao().insert(e);
                     Log.i(TAG, "enqueued " + eventType + " code=" + code);
@@ -61,7 +64,7 @@ public final class EventQueue {
             return;
         }
 
-        Executors.newSingleThreadExecutor().execute(() -> {
+        executor.execute(() -> {
             try {
                 EventDao dao = AppDatabase.get(ctx).eventDao();
                 dao.deleteOlderThan(System.currentTimeMillis() - TTL_MS);
@@ -84,8 +87,7 @@ public final class EventQueue {
                 ApiClient.get(ctx).postEvents(req).enqueue(new Callback<EventBatchResponse>() {
                     @Override
                     public void onResponse(Call<EventBatchResponse> call, Response<EventBatchResponse> res) {
-                        // ⬇️ CHUYỂN SANG BACKGROUND THREAD ĐỂ GỌI ROOM
-                        Executors.newSingleThreadExecutor().execute(() -> {
+                        executor.execute(() -> {
                             try {
                                 if (res.isSuccessful()) {
                                     dao.deleteByCodes(codes);
@@ -98,14 +100,14 @@ public final class EventQueue {
                                 Log.e(TAG, "DB error in onResponse", ex);
                             } finally {
                                 uploading.set(false);
+                                flush(ctx);
                             }
                         });
                     }
 
                     @Override
                     public void onFailure(Call<EventBatchResponse> call, Throwable t) {
-                        // ⬇️ CHUYỂN SANG BACKGROUND THREAD ĐỂ GỌI ROOM
-                        Executors.newSingleThreadExecutor().execute(() -> {
+                        executor.execute(() -> {
                             try {
                                 dao.incrementAttempts(codes);
                                 Log.w(TAG, "flush fail: " + t.getMessage());
@@ -113,6 +115,7 @@ public final class EventQueue {
                                 Log.e(TAG, "DB error in onFailure", ex);
                             } finally {
                                 uploading.set(false);
+                                flush(ctx);
                             }
                         });
                     }

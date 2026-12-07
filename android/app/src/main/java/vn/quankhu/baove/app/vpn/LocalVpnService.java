@@ -81,6 +81,8 @@ public class LocalVpnService extends VpnService {
         }
     };
 
+    private final java.util.concurrent.ExecutorService dnsExecutor = java.util.concurrent.Executors.newFixedThreadPool(4);
+
     @Override public void onCreate() { super.onCreate(); createNotificationChannel(); }
 
     @Override
@@ -130,6 +132,15 @@ public class LocalVpnService extends VpnService {
             b.addAddress(TUN_IP, 32);
             b.addDnsServer(FAKE_DNS);
             b.addRoute(FAKE_DNS, 32);
+            b.addRoute("8.8.8.8", 32);
+            b.addRoute("8.8.4.4", 32);
+            b.addRoute("1.1.1.1", 32);
+            b.addRoute("1.0.0.1", 32);
+            b.addRoute("9.9.9.9", 32);
+            // Thêm các DNS mã hóa phổ biến khác
+            b.addRoute("149.112.112.112", 32); // Quad9
+            b.addRoute("94.140.14.14", 32);   // AdGuard
+            b.addRoute("94.140.15.15", 32);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) b.setMetered(false);
 
             tunFd = b.establish();
@@ -187,7 +198,14 @@ public class LocalVpnService extends VpnService {
         while (running) {
             try {
                 int len = in.read(buf);
-                if (len <= 0) continue;
+                if (len <= 0){
+                    if(len == -1){
+                        Log.w(TAG, "TUN file descriptor bị đóng. Dừng VPN");
+                        break;
+                    }
+                    Thread.sleep(100);
+                    continue;
+                }
 
                 IpPacket.Ipv4 ip = IpPacket.parseIpv4(buf, len);
                 if (ip == null) continue;
@@ -202,8 +220,10 @@ public class LocalVpnService extends VpnService {
 
                 // 1. Chặn DNS mã hóa (DoT - Port 853) cho cả TCP và UDP
                 if (dstPort == 853) {
-                    Log.w(TAG, "Đã chặn gói tin DoT (Port 853) tới " + dstIpStr);
-                    continue;
+                    if (!dstIpStr.equals("10.0.0.1")) {
+                        Log.w(TAG, "Đã chặn gói tin DoT (Port 853) tới " + dstIpStr);
+                        continue;
+                    }
                 }
 
                 // 2. Chặn DoH (DNS over HTTPS) - Gửi tới IP của Google/Cloudflare trên cổng 443
@@ -248,7 +268,7 @@ public class LocalVpnService extends VpnService {
 
                 boolean blocked = BlocklistFilter.isBlocked(q.domain, blocklistCache);
 
-                byte[] response;
+                byte[] response = new byte[0];
                 if (blocked) {
                     blockedCount.incrementAndGet();
                     Log.i(TAG, "BLOCKED " + q.domain);
@@ -272,9 +292,26 @@ public class LocalVpnService extends VpnService {
                     }
 
                     response = DnsPacket.nxdomain(q);
+                    byte[] replyIp = IpPacket.buildIpv4Udp(ip.dstIp, ip.srcIp, 53, srcPort, response);
+                    out.write(replyIp);
                 } else {
-                    response = forwardDns(dnsData, dnsLen);
-                    if (response == null) continue;
+                    final byte[] finalDnsData = dnsData;
+                    final int finalDnsLen = dnsLen;
+                    final byte[] finalSrcIp = ip.dstIp;
+                    final byte[] finalDstIp = ip.srcIp;
+                    final int finalSrcPort = srcPort;
+                    dnsExecutor.execute(() -> {
+                        byte[] realResponse = forwardDns(finalDnsData, finalDnsLen);
+                        if(realResponse != null){
+                            try{
+                                byte[] reply = IpPacket.buildIpv4Udp(finalSrcIp, finalDstIp, 53, finalSrcPort, realResponse);
+                                synchronized (out){
+                                    out.write(reply);
+                                }
+                            } catch (Exception ignored){}
+                        }
+                    });
+
                 }
 
                 byte[] replyIp = IpPacket.buildIpv4Udp(ip.dstIp, ip.srcIp, 53, srcPort, response);
