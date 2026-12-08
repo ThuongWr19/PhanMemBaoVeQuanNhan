@@ -320,7 +320,8 @@
                 android:gravity="center"
                 android:text="Chế độ Cán bộ: Đăng nhập rà soát &amp; nhận cảnh báo"
                 android:textSize="12sp"
-                android:textColor="@color/text_secondary"/>
+                android:textColor="@color/text_secondary"
+                android:visibility="gone"/>
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

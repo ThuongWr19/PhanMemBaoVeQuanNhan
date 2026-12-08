@@ -1,6 +1,7 @@
 package vn.quankhu.baove.app.api;
 
 import java.util.List;
+import java.util.Map;
 
 import retrofit2.Call;
 import retrofit2.http.Body;
@@ -8,6 +9,7 @@ import retrofit2.http.GET;
 import retrofit2.http.Header;
 import retrofit2.http.POST;
 import retrofit2.http.Path;
+import vn.quankhu.baove.app.api.dto.AlertListItemDto;
 import vn.quankhu.baove.app.api.dto.BlocklistResponse;
 import vn.quankhu.baove.app.api.dto.EventBatchRequest;
 import vn.quankhu.baove.app.api.dto.EventBatchResponse;
@@ -56,4 +58,46 @@ public interface ApiService {
     Call<List<vn.quankhu.baove.app.api.dto.RegistrationListItemDto>> getRegistrations(
             @Header("Authorization") String bearerToken,
             @retrofit2.http.Query("status") String status);
+
+    @GET("/api/cb1/alerts")
+    Call<List<AlertListItemDto>> getAlerts(
+            @Header("Authorization") String bearerToken,
+            @retrofit2.http.Query("status") String status
+    );
+
+    @POST("/api/cb1/registrations/{id}/approve")
+    Call<vn.quankhu.baove.app.api.dto.RegistrationListItemDto> approveRegistration(
+            @Header("Authorization") String bearerToken,
+            @Path("id") long id
+    );
+
+    @POST("/api/cb1/registrations/{id}/reject")
+    Call<vn.quankhu.baove.app.api.dto.RegistrationListItemDto> rejectRegistration(
+            @Header("Authorization") String bearerToken,
+            @Path("id") long id,
+            @Body Map<String, String> body
+    );
+
+    @GET("/api/cb1/violations")
+    Call<vn.quankhu.baove.app.api.dto.ViolationPageDto> getViolations(
+            @Header("Authorization") String bearerToken,
+            @retrofit2.http.Query("page") int page,
+            @retrofit2.http.Query("size") int size,
+            @retrofit2.http.Query("severity") String severity,
+            @retrofit2.http.Query("keyword") String keyword
+    );
+
+    @GET("/api/cb1/soldiers/{id}")
+    Call<vn.quankhu.baove.app.api.dto.SoldierDetailDto> getSoldierDetail(
+            @Header("Authorization") String bearerToken,
+            @Path("id") long id
+    );
+
+    @GET("/api/cb1/soldiers/{id}/violations")
+    Call<vn.quankhu.baove.app.api.dto.ViolationPageDto> getSoldierViolations(
+            @Header("Authorization") String bearerToken,
+            @Path("id") long id,
+            @retrofit2.http.Query("page") int page,
+            @retrofit2.http.Query("size") int size
+    );
 }

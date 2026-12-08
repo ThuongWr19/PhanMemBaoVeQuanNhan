@@ -127,5 +127,6 @@
         android:padding="8dp"
         android:text="Cán bộ đại đội: Đăng nhập tại đây"
         android:textSize="12sp"
-        android:textColor="@color/text_secondary"/>
+        android:textColor="@color/text_secondary"
+        android:visibility="gone"/>
 </LinearLayout>

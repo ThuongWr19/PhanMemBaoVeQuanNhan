@@ -15,7 +15,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Đổi khi test máy thật: http://192.168.x.x:8080
-        buildConfigField("String", "API_BASE", "\"http://10.0.2.2:8080\"")
+//        buildConfigField("String", "API_BASE", "\"http://10.0.2.2:8080\"")
+        buildConfigField("String", "API_BASE", "\"http://192.168.1.5:8080\"")
     }
 
     buildFeatures {

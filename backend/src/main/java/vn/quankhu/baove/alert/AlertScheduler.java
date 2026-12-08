@@ -64,7 +64,6 @@ public class AlertScheduler {
     // JOB 1: mất heartbeat > N phút
     @Scheduled(fixedRate = 60_000)
     public void checkHeartbeats() {
-        System.out.println("==> SCHEDULER ĐANG CHẠY KIỂM TRA HEARTBEAT <==");
         List<Device> devices = deviceRepo.findAll();
         Instant now = Instant.now();
 
@@ -75,6 +74,14 @@ public class AlertScheduler {
             long minutes = Duration.between(d.getLastSeenAt(), now).toMinutes();
 
             if (minutes >= heartbeatThresholdMin) {
+
+                boolean hasShutdownSignal = eventRepo.existsByDeviceIdAndEventTypeAndOccurredAtAfter(
+                        d.getId(), EventType.DEVICE_OFF,
+                        Instant.now().minus(Duration.ofMinutes(heartbeatThresholdMin)));
+                if (hasShutdownSignal) {
+                    log.info("[SCHEDULER] Device {} tắt nguồn, không báo vàng", d.getMachineCode());
+                    continue;
+                }
                 // BUG FIX: chỉ báo 1 lần cho mỗi device cho tới khi heartbeat trở lại
                 if (alertedDevices.add(d.getId())) {
                     log.warn("[SCHEDULER] Device {} mất heartbeat {} phút -> Cảnh báo VÀNG",
@@ -89,6 +96,7 @@ public class AlertScheduler {
                 }
             }
         }
+        
     }
 
     // JOB 2: escalate alert đỏ sau N phút CB1 không xử lý

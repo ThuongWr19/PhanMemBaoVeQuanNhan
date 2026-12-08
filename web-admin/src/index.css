@@ -1,11 +1,38 @@
+/* src/index.css - Thay thế toàn bộ */
 @import "tailwindcss";
 
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  
+  /* Olive Military Colors - Đồng bộ với App */
+  --color-olive-50: #F1F5EF;
+  --color-olive-100: #DCE6D9;
+  --color-olive-600: #3B6633;
+  --color-olive-700: #2E5228;
+  --color-olive-950: #182017;
+  
+  /* Warm Background */
+  --color-bg-warm: #F5F5F0;
+  --color-border-subtle: #E2E4DD;
+  
+  /* Text Colors */
+  --color-text-primary: #111827;
+  --color-text-secondary: #6B7280;
+  
+  /* Status Colors */
+  --color-red-50: #FEF2F2;
+  --color-red-100: #FEE2E2;
+  --color-red-600: #DC2626;
+  --color-red-800: #991B1B;
+  --color-amber-50: #FFFBEB;
+  --color-amber-100: #FEF3C7;
+  --color-amber-600: #D97706;
+  --color-amber-700: #B45309;
 }
 
 html, body, #root {
   min-height: 100vh;
+  background-color: var(--color-bg-warm);
 }
 
 body {

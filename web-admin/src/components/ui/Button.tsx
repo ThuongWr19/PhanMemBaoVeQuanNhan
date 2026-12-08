@@ -22,13 +22,16 @@ export default function Button({
 }: Props) {
   const base =
     'inline-flex items-center justify-center gap-1.5 font-medium rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed'
+
   const sizes = { sm: 'px-2.5 py-1 text-xs', md: 'px-3.5 py-2 text-sm' }
+
   const variants = {
-    primary: 'bg-emerald-600 text-white hover:bg-emerald-700 focus:ring-emerald-500',
-    secondary: 'bg-slate-100 text-slate-700 hover:bg-slate-200 focus:ring-slate-400',
-    danger: 'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500',
-    ghost: 'bg-transparent text-slate-700 hover:bg-slate-100 focus:ring-slate-300',
+    primary: 'bg-olive-700 text-white hover:bg-olive-600 focus:ring-olive-500',
+    secondary: 'bg-white text-olive-700 border border-olive-700 hover:bg-olive-50 focus:ring-olive-400',
+    danger: 'bg-red-600 text-white hover:bg-red-800 focus:ring-red-500',
+    ghost: 'bg-transparent text-text-primary hover:bg-olive-50 focus:ring-olive-300',
   }
+
   return (
     <button
       {...rest}

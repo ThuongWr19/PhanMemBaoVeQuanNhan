@@ -63,8 +63,10 @@ public class WaitingApprovalActivity extends AppCompatActivity {
             startActivity(new Intent(this, OnboardingActivity.class));
             finish();
         });
-        findViewById(R.id.btnSwitchOfficer).setOnClickListener(v ->
-                startActivity(new Intent(this, OfficerLoginActivity.class)));
+        View btnSwitchOfficer = findViewById(R.id.btnSwitchOfficer);
+        if (btnSwitchOfficer != null) {
+            btnSwitchOfficer.setVisibility(View.GONE);
+        }
     }
 
     @Override

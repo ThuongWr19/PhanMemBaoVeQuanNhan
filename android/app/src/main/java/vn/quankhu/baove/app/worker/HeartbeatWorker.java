@@ -14,6 +14,7 @@ import vn.quankhu.baove.app.admin.AdminManager;
 import vn.quankhu.baove.app.api.ApiClient;
 import vn.quankhu.baove.app.api.dto.HeartbeatRequest;
 import vn.quankhu.baove.app.api.dto.HeartbeatResponse;
+import vn.quankhu.baove.app.command.CommandHandler;
 import vn.quankhu.baove.app.data.EventQueue;
 import vn.quankhu.baove.app.util.DeviceInfo;
 import vn.quankhu.baove.app.util.Prefs;
@@ -52,8 +53,12 @@ public class HeartbeatWorker extends Worker {
             ApiClient.get(ctx).postHeartbeat(req).enqueue(new Callback<HeartbeatResponse>() {
                 @Override
                 public void onResponse(Call<HeartbeatResponse> call, Response<HeartbeatResponse> res) {
-                    if (!res.isSuccessful()) {
-                        Log.w(TAG, "heartbeat HTTP " + res.code());
+                    if (!res.isSuccessful() || res.body() == null) return;
+                    HeartbeatResponse body = res.body();
+                    if (body.commands != null) {
+                        for (HeartbeatResponse.Command cmd : body.commands) {
+                            CommandHandler.handle(ctx, cmd.type, cmd.payload);
+                        }
                     }
                 }
 

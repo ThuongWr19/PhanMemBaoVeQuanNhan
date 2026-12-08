@@ -80,6 +80,22 @@
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"/>
 
+        <activity
+            android:name=".ui.RoleSelectionActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.OfficerHomeActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.OfficerViolationsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.SoldierDetailActivity"
+            android:exported="false" />
+
         <service
             android:name=".OfficerAlertService"
             android:exported="false"
@@ -102,6 +118,15 @@
                 android:value="vpn"/>
         </service>
 
+        <service
+            android:name=".service.ProtectionWatchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="protection_watch"/>
+        </service>
+
         <receiver
             android:name=".admin.DeviceAdminReceiverEx"
             android:permission="android.permission.BIND_DEVICE_ADMIN"
@@ -122,6 +147,15 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".ShutdownReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.ACTION_SHUTDOWN"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWEROFF"/>
             </intent-filter>
         </receiver>
     </application>

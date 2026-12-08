@@ -1,13 +1,9 @@
 package vn.quankhu.baove.app.rule;
 
+import android.content.Context;
+
 import java.util.function.LongSupplier;
 
-/**
- * Quy tắc 2 phút theo §5.1.
- * - Gộp query trong 15s
- * - Trong phiên 2 phút: vào lại → DELIBERATE_ACCESS (chỉ 1 lần)
- * - 3 lần "vào nhầm" trong cùng khung giờ → NAIVE_REPEAT_3
- */
 public final class Rule2Min {
 
     public enum Result {
@@ -22,68 +18,116 @@ public final class Rule2Min {
 
     private static Rule2Min instance;
 
-    public static synchronized Rule2Min get() {
-        if (instance == null) instance = new Rule2Min(System::currentTimeMillis);
+    private final LongSupplier clock;
+    private RuleStateStore store;
+    private RuleState st = new RuleState();
+
+    public Rule2Min(LongSupplier clock) {
+        this.clock = clock;
+    }
+
+    public static synchronized void init(Context ctx) {
+        get(ctx);
+    }
+
+    public static synchronized Rule2Min get(Context ctx) {
+        if (instance == null) {
+            instance = new Rule2Min(System::currentTimeMillis);
+        }
+
+        if (instance.store == null) {
+            instance.attachStore(new PrefsRuleStateStore(ctx.getApplicationContext()));
+        }
+
         return instance;
     }
 
-    private final LongSupplier clock;
+    public static synchronized Rule2Min get() {
+        if (instance == null) {
+            instance = new Rule2Min(System::currentTimeMillis);
+        }
 
-    private long lastAnyQueryMs = 0;
-    private long firstVisitInSessionMs = 0;
-    private boolean deliberateReported = false;
-    private int naiveCountInWindow = 0;
-    private String windowKey = null;
+        return instance;
+    }
 
-    /** package-private để test inject clock. */
-    public Rule2Min(LongSupplier clock) {
-        this.clock = clock;
+    public void attachStore(RuleStateStore store) {
+        this.store = store;
+
+        RuleState loaded = store.load();
+
+        if (loaded != null) {
+            this.st = loaded;
+        }
     }
 
     public synchronized Result onBlockedQuery(String windowKey) {
         long now = clock.getAsLong();
 
-        if (windowKey != null && !windowKey.equals(this.windowKey)) {
-            this.windowKey = windowKey;
-            this.naiveCountInWindow = 0;
+        if (now < st.lastAnyQueryMs || now < st.firstVisitInSessionMs) {
+            st = new RuleState();
         }
 
-        if (now - lastAnyQueryMs <= GAP_MS) {
-            lastAnyQueryMs = now;
+        if (windowKey != null && (st.windowKey == null || !windowKey.equals(st.windowKey))) {
+            st.windowKey = windowKey;
+            st.naiveCountInWindow = 0;
+        }
+
+        if (now - st.lastAnyQueryMs <= GAP_MS) {
+            st.lastAnyQueryMs = now;
+            save();
             return Result.NONE;
         }
-        lastAnyQueryMs = now;
 
-        boolean newSession = firstVisitInSessionMs == 0
-                || now - firstVisitInSessionMs > SESSION_MS;
+        st.lastAnyQueryMs = now;
+
+        boolean newSession =
+                st.firstVisitInSessionMs == 0
+                        || now - st.firstVisitInSessionMs > SESSION_MS;
 
         if (newSession) {
-            if (firstVisitInSessionMs != 0) {
-                naiveCountInWindow++;
-                if (naiveCountInWindow >= 3) {
-                    firstVisitInSessionMs = now;
-                    deliberateReported = false;
-                    naiveCountInWindow = 0;   // reset sau khi báo để không spam
+
+            if (st.firstVisitInSessionMs != 0 && !st.lastSessionDeliberate) {
+                st.naiveCountInWindow++;
+
+                if (st.naiveCountInWindow >= 3) {
+                    st.firstVisitInSessionMs = now;
+                    st.deliberateReported = false;
+                    st.lastSessionDeliberate = false;
+                    st.naiveCountInWindow = 0;
+
+                    save();
                     return Result.NAIVE_REPEAT_3;
                 }
             }
-            firstVisitInSessionMs = now;
-            deliberateReported = false;
+
+            st.firstVisitInSessionMs = now;
+            st.deliberateReported = false;
+            st.lastSessionDeliberate = false;
+
+            save();
             return Result.BLOCKED_VISIT;
         }
 
-        if (!deliberateReported) {
-            deliberateReported = true;
+        if (!st.deliberateReported) {
+            st.deliberateReported = true;
+            st.lastSessionDeliberate = true;
+
+            save();
             return Result.DELIBERATE_ACCESS;
         }
+
+        save();
         return Result.NONE;
     }
 
     public synchronized void reset() {
-        lastAnyQueryMs = 0;
-        firstVisitInSessionMs = 0;
-        deliberateReported = false;
-        naiveCountInWindow = 0;
-        windowKey = null;
+        st = new RuleState();
+        save();
+    }
+
+    private void save() {
+        if (store != null) {
+            store.save(st);
+        }
     }
 }

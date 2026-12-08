@@ -1,5 +1,5 @@
 package vn.quankhu.baove.officer;
 
 public enum OfficerStatus {
-    ACTIVE, LOCKED, DISABLE
+    ACTIVE, LOCKED, DISABLED
 }

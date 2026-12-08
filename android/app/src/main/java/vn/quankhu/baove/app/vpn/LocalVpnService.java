@@ -60,6 +60,10 @@ public class LocalVpnService extends VpnService {
     private static final String UPSTREAM_DNS = "8.8.8.8";
     private static final long HEARTBEAT_MS = 5 * 60 * 1000L;
 
+    public static final String EXTRA_FORCE_TEST = "vn.quankhu.baove.app.EXTRA_FORCE_TEST";
+
+    private boolean forceTest = false;
+
     private long lastNotificationTime = 0L;
 
     private ParcelFileDescriptor tunFd;
@@ -71,6 +75,7 @@ public class LocalVpnService extends VpnService {
 
     private List<String> blocklistCache;
     private long lastBlocklistRefresh = 0L;
+    private static volatile boolean SERVICE_RUNNING = false;
 
     private final Handler heartbeatHandler = new Handler(Looper.getMainLooper());
     private final Runnable heartbeatRunnable = new Runnable() {
@@ -81,9 +86,21 @@ public class LocalVpnService extends VpnService {
         }
     };
 
+    public static boolean isRunning() {
+        return SERVICE_RUNNING;
+    }
+
     private final java.util.concurrent.ExecutorService dnsExecutor = java.util.concurrent.Executors.newFixedThreadPool(4);
 
-    @Override public void onCreate() { super.onCreate(); createNotificationChannel(); }
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createNotificationChannel();
+
+        // Khởi tạo Rule2Min có persist trạng thái
+        Rule2Min.init(this);
+        EventQueue.registerNetworkCallback(this);
+    }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -103,13 +120,33 @@ public class LocalVpnService extends VpnService {
             return START_NOT_STICKY;
         }
 
-//        if(!isWeekend()){
-//            Log.w(TAG, "Ngoài khung giờ cuối tuần -> Từ chối bật VPN");
-//            new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(this, "Ngoài giờ bảo vệ", Toast.LENGTH_SHORT).show());
-//
-//            stopVpn();
-//            return START_NOT_STICKY;
-//        }
+        boolean requestedForceTest = intent != null
+                && intent.getBooleanExtra(EXTRA_FORCE_TEST, false);
+
+        forceTest = requestedForceTest && vn.quankhu.baove.app.BuildConfig.DEBUG;
+
+        if (!forceTest && !isWeekend()) {
+            Log.w(TAG, "Ngoài khung giờ cuối tuần -> Từ chối bật VPN");
+
+            new Handler(Looper.getMainLooper()).post(() ->
+                    Toast.makeText(this, "Ngoài giờ bảo vệ", Toast.LENGTH_SHORT).show()
+            );
+
+            stopVpn();
+            return START_NOT_STICKY;
+        }
+
+        if (forceTest) {
+            Log.w(TAG, "VPN đang chạy ở chế độ thử nghiệm ngoài khung");
+
+            new Handler(Looper.getMainLooper()).post(() ->
+                    Toast.makeText(
+                            this,
+                            "Đang chạy thử nghiệm ngoài khung cuối tuần",
+                            Toast.LENGTH_SHORT
+                    ).show()
+            );
+        }
 
         startVpn();
         return START_STICKY;
@@ -124,7 +161,11 @@ public class LocalVpnService extends VpnService {
         super.onRevoke();
     }
 
-    @Override public void onDestroy() { stopVpn(); super.onDestroy(); }
+    @Override public void onDestroy() {
+        stopVpn();
+        SERVICE_RUNNING = false;
+        super.onDestroy();
+    }
 
     private void startVpn() {
         if (running) return;
@@ -147,6 +188,7 @@ public class LocalVpnService extends VpnService {
 
             tunFd = b.establish();
             if (tunFd == null) {
+                SERVICE_RUNNING = false;
                 Log.e(TAG, "establish() null");
                 Prefs.setVpnRunning(this, false);
                 stopSelf();
@@ -154,6 +196,7 @@ public class LocalVpnService extends VpnService {
             }
 
             running = true;
+            SERVICE_RUNNING = true;
             blockedCount.set(0); totalQueries.set(0);
             Prefs.setVpnRunning(this, true);
 
@@ -168,7 +211,9 @@ public class LocalVpnService extends VpnService {
             vpnThread = new Thread(this::vpnLoop, "vpn-loop");
             vpnThread.start();
 
-            heartbeatHandler.postDelayed(heartbeatRunnable, HEARTBEAT_MS);
+            if (!forceTest) {
+                heartbeatHandler.postDelayed(heartbeatRunnable, HEARTBEAT_MS);
+            }
             Log.i(TAG, "VPN started");
         } catch (Exception e) {
             Log.e(TAG, "startVpn fail", e);
@@ -179,6 +224,7 @@ public class LocalVpnService extends VpnService {
 
     private void stopVpn() {
         running = false;
+        SERVICE_RUNNING = false;
         Prefs.setVpnRunning(this, false);
         heartbeatHandler.removeCallbacks(heartbeatRunnable);
         if (vpnThread != null) { vpnThread.interrupt(); vpnThread = null; }
@@ -277,20 +323,58 @@ public class LocalVpnService extends VpnService {
                     Rule2Min.Result r = Rule2Min.get().onBlockedQuery(currentWindowKey());
                     switch (r) {
                         case BLOCKED_VISIT:
-                            EventQueue.enqueue(this, "BLOCKED_VISIT", "RECORD", q.domain, null, "{}");
-                            Prefs.appendPersonalEvent(this, "• Chặn truy cập: " + q.domain + " (Vào nhầm)");
+                            EventQueue.enqueue(
+                                    this,
+                                    "BLOCKED_VISIT",
+                                    "RECORD",
+                                    q.domain,
+                                    null,
+                                    violationDetail()
+                            );
+
+                            Prefs.appendPersonalEvent(
+                                    this,
+                                    "• Chặn truy cập: " + q.domain + " (Vào nhầm)"
+                            );
                             break;
+
                         case DELIBERATE_ACCESS:
-                            EventQueue.enqueue(this, "DELIBERATE_ACCESS", "RED", q.domain, null, "{}");
-                            Prefs.appendPersonalEvent(this, "• CẢNH BÁO ĐỎ: Cố tình vào " + q.domain);
+                            EventQueue.enqueue(
+                                    this,
+                                    "DELIBERATE_ACCESS",
+                                    "RED",
+                                    q.domain,
+                                    null,
+                                    violationDetail()
+                            );
+
+                            Prefs.appendPersonalEvent(
+                                    this,
+                                    "• CẢNH BÁO ĐỎ: Cố tình vào " + q.domain
+                            );
+
                             updateNotification();
                             break;
+
                         case NAIVE_REPEAT_3:
-                            EventQueue.enqueue(this, "NAIVE_REPEAT_3", "YELLOW", q.domain, null, "{}");
-                            Prefs.appendPersonalEvent(this, "• Cảnh báo vàng: Vào nhầm ≥ 3 lần");
+                            EventQueue.enqueue(
+                                    this,
+                                    "NAIVE_REPEAT_3",
+                                    "YELLOW",
+                                    q.domain,
+                                    null,
+                                    violationDetail()
+                            );
+
+                            Prefs.appendPersonalEvent(
+                                    this,
+                                    "• Cảnh báo vàng: Vào nhầm ≥ 3 lần"
+                            );
                             break;
+
                         case NONE:
-                        default: break;
+                        default:
+                            break;
                     }
 
                     showBlockNotification(q.domain, "Web cấm");
@@ -327,9 +411,16 @@ public class LocalVpnService extends VpnService {
     }
 
     private String currentWindowKey() {
+        String frame = vn.quankhu.baove.app.schedule.WeekendClock.getCurrentWindowKey();
+
+        if (frame != null && !frame.isEmpty()) {
+            return frame;
+        }
+
         java.util.Calendar c = java.util.Calendar.getInstance();
         int week = c.get(java.util.Calendar.WEEK_OF_YEAR);
         int year = c.get(java.util.Calendar.YEAR);
+
         return year + "-W" + week;
     }
 
@@ -403,12 +494,25 @@ public class LocalVpnService extends VpnService {
 
     private Notification buildNotification() {
         Intent open = new Intent(this, MainActivity.class);
-        PendingIntent pi = PendingIntent.getActivity(this, 0, open,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        PendingIntent pi = PendingIntent.getActivity(
+                this,
+                0,
+                open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
+        );
+
+        String contentText;
+
+        if (forceTest) {
+            contentText = "Chế độ thử nghiệm · Đã chặn " + blockedCount.get() + " truy vấn";
+        } else {
+            contentText = "Đã chặn " + blockedCount.get() + " truy vấn";
+        }
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle("Bảo vệ quân nhân")
-                .setContentText("Đã chặn " + blockedCount.get() + " truy vấn")
+                .setContentText(contentText)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentIntent(pi)
                 .setOngoing(true)
@@ -466,10 +570,14 @@ public class LocalVpnService extends VpnService {
         if (nm != null) nm.notify(2002, b.build());
     }
 
-    private boolean isWeekend(){
-        Calendar c = Calendar.getInstance();
-        int day = c.get(Calendar.DAY_OF_WEEK);
-//        return day == Calendar.SATURDAY || day == Calendar.SUNDAY;
-        return false;
+    private boolean isWeekend() {
+        return vn.quankhu.baove.app.schedule.WeekendClock.isActive();
+    }
+    private String violationDetail() {
+        if (forceTest) {
+            return "{\"testMode\":true}";
+        }
+
+        return "{}";
     }
 }

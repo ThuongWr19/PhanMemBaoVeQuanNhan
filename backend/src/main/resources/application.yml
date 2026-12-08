@@ -38,8 +38,8 @@ app:
   heartbeat:
     interval-seconds: 300
   alert:
-    heartbeat-threshold-min: 1
-    escalate-threshold-min: 2
+    heartbeat-threshold-min: 15
+    escalate-threshold-min: 30
 
 management:
   endpoints:
@@ -50,4 +50,4 @@ management:
 logging:
   level:
     root: INFO
-    vn.quankhu.baove: DEBUG
+    vn.quankhu.baove: INFO
