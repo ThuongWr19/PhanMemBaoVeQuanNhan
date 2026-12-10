@@ -18,6 +18,7 @@ import dev.samstevens.totp.code.DefaultCodeGenerator;
 import dev.samstevens.totp.code.DefaultCodeVerifier;
 import dev.samstevens.totp.time.SystemTimeProvider;
 import jakarta.transaction.Transactional;
+import vn.quankhu.baove.audit.AuditService;
 import vn.quankhu.baove.auth.dto.LoginRequest;
 import vn.quankhu.baove.auth.dto.LoginResponse;
 import vn.quankhu.baove.auth.dto.OfficerResponse;
@@ -38,6 +39,7 @@ public class AuthService {
     private final OfficerSessionRepository sessionRepo;
     private final JwtService jwtService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+    private final AuditService auditService;
 
     @Value("${app.auth.expose-otp:false}")
     private boolean exposeOtp;
@@ -45,10 +47,11 @@ public class AuthService {
     @Value("${app.auth.session-ttl-minutes:10}")
     private long sessionTtlMinutes;
 
-    public AuthService(OfficerRepository officerRepo, OfficerSessionRepository sessionRepo, JwtService jwtService){
+    public AuthService(OfficerRepository officerRepo, OfficerSessionRepository sessionRepo, JwtService jwtService, AuditService auditService){
         this.officerRepo = officerRepo;
         this.sessionRepo = sessionRepo;
         this.jwtService = jwtService;
+        this.auditService = auditService;
     }
 
     //Xác thực username, trả về session token + otp
@@ -70,6 +73,7 @@ public class AuthService {
             if(officer.getFailedLoginCount() >= 5)
                 officer.setLockedUntil(Instant.now().plus(Duration.ofMinutes(15)));
             officerRepo.save(officer);
+            auditService.log(null, "LOGIN_FAIL", "officer", officer.getId(), "{\"username\":\"" + esc(req.username()) + "\"}");
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sai tai khoan hoac mat khau");
         }
 
@@ -128,6 +132,7 @@ public class AuthService {
 
         officer.setLastLoginAt(Instant.now());
         officerRepo.save(officer);
+        auditService.log(officer.getId(), "LOGIN_OK", "officer", officer.getId(), null);
 
         String jwt = jwtService.generateToken(officer);
         return new OtpVerifyResponse(jwt, "Bearer", jwtService.getExpiresInSeconds(), officer.getRole().name(), officer.getFullName(), officer.isMustChangePassword());
@@ -169,5 +174,10 @@ public class AuthService {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+    }
+
+    public static String esc(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
     }
 }

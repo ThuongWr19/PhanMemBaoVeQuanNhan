@@ -15,6 +15,8 @@ export interface RegistrationItem {
 export const registrationApi = {
   list: (status?: string) =>
     api.get<RegistrationItem[]>('/api/cb1/registrations', { params: { status } }).then(r => r.data),
+  detail: (id: number) =>
+    api.get<RegistrationItem>(`/api/cb1/registrations/${id}`).then(r => r.data),
   approve: (id: number) =>
     api.post<RegistrationItem>(`/api/cb1/registrations/${id}/approve`).then(r => r.data),
   reject: (id: number, reason: string) =>

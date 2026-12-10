@@ -11,12 +11,14 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 
 import com.google.android.material.card.MaterialCardView;
 
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
+
 import vn.quankhu.baove.app.MainActivity;
 import vn.quankhu.baove.app.R;
 import vn.quankhu.baove.app.api.ApiClient;
@@ -32,9 +34,11 @@ public class WaitingApprovalActivity extends AppCompatActivity {
     private ProgressBar progress;
 
     private final Handler pollHandler = new Handler(Looper.getMainLooper());
+
     private final Runnable pollTask = new Runnable() {
         @Override
         public void run() {
+            if (Prefs.isReleased(WaitingApprovalActivity.this)) return;
             checkStatus(true);
             pollHandler.postDelayed(this, 15_000L);
         }
@@ -58,21 +62,27 @@ public class WaitingApprovalActivity extends AppCompatActivity {
         tvMachineCode.setText("Mã máy: " + Prefs.getMachineCode(this));
         renderStatus(Prefs.getLastStatus(this), Prefs.getLastMessage(this));
 
-        btnCheckStatus.setOnClickListener(v -> checkStatus(false));
+        btnCheckStatus.setOnClickListener(v -> {
+            if (Prefs.isReleased(this)) {
+                Toast.makeText(this, "Máy đã được phép gỡ app", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            checkStatus(false);
+        });
+
         btnEditRegister.setOnClickListener(v -> {
             startActivity(new Intent(this, OnboardingActivity.class));
             finish();
         });
+
         View btnSwitchOfficer = findViewById(R.id.btnSwitchOfficer);
-        if (btnSwitchOfficer != null) {
-            btnSwitchOfficer.setVisibility(View.GONE);
-        }
+        if (btnSwitchOfficer != null) btnSwitchOfficer.setVisibility(View.GONE);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        pollHandler.post(pollTask);
+        if (!Prefs.isReleased(this)) pollHandler.post(pollTask);
     }
 
     @Override
@@ -84,6 +94,10 @@ public class WaitingApprovalActivity extends AppCompatActivity {
     private void checkStatus(boolean silent) {
         String machineCode = Prefs.getMachineCode(this);
         if (machineCode == null) return;
+
+        // Không cho server ghi đè trạng thái RELEASED
+        if (Prefs.isReleased(this)) return;
+
         if (!silent) progress.setVisibility(View.VISIBLE);
 
         ApiClient.get(this).status(machineCode).enqueue(new Callback<RegisterResponse>() {
@@ -91,12 +105,14 @@ public class WaitingApprovalActivity extends AppCompatActivity {
             public void onResponse(Call<RegisterResponse> call, Response<RegisterResponse> res) {
                 progress.setVisibility(View.GONE);
                 if (!res.isSuccessful() || res.body() == null) return;
+                if (Prefs.isReleased(WaitingApprovalActivity.this)) return;
+
                 RegisterResponse b = res.body();
                 Prefs.setLastStatus(WaitingApprovalActivity.this, b.status);
                 Prefs.setLastMessage(WaitingApprovalActivity.this, b.message);
 
                 if ("APPROVED".equals(b.status)) {
-                    BlocklistSyncManager.sync(WaitingApprovalActivity.this, (ok, v, c, e) -> {});
+                    BlocklistSyncManager.sync(WaitingApprovalActivity.this, (ok, v, c, e) -> { });
                     Toast.makeText(WaitingApprovalActivity.this, "Hồ sơ đã được duyệt!", Toast.LENGTH_SHORT).show();
                     startActivity(new Intent(WaitingApprovalActivity.this, MainActivity.class));
                     finish();
@@ -108,13 +124,34 @@ public class WaitingApprovalActivity extends AppCompatActivity {
             @Override
             public void onFailure(Call<RegisterResponse> call, Throwable t) {
                 progress.setVisibility(View.GONE);
-                if (!silent) Toast.makeText(WaitingApprovalActivity.this, "Không kết nối được máy chủ", Toast.LENGTH_SHORT).show();
+                if (!silent) {
+                    Toast.makeText(WaitingApprovalActivity.this,
+                            "Không kết nối được máy chủ", Toast.LENGTH_SHORT).show();
+                }
             }
         });
     }
 
     private void renderStatus(String status, String message) {
         tvStatusBadge.setText(status == null ? "PENDING" : status);
+
+        if ("RELEASED".equals(status)) {
+            tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.olive_700));
+            tvStatusBadge.setBackgroundResource(R.drawable.bg_badge_olive);
+            tvStatusTitle.setText("Đã được phép gỡ app");
+            tvStatusMessage.setText(message != null && !message.isEmpty()
+                    ? message
+                    : "Cấp trên đã phê duyệt kết thúc quản lý. Quyền quản trị thiết bị đã được tắt, bạn có thể gỡ cài đặt bình thường.");
+            cardRejectReason.setVisibility(View.GONE);
+            btnEditRegister.setVisibility(View.GONE);
+            btnCheckStatus.setVisibility(View.GONE);
+            return;
+        }
+
+        btnCheckStatus.setVisibility(View.VISIBLE);
+        tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.amber_700));
+        tvStatusBadge.setBackgroundResource(R.drawable.bg_badge_amber);
+
         if ("REJECTED".equals(status)) {
             tvStatusTitle.setText("Đăng ký bị từ chối");
             tvStatusMessage.setText("Vui lòng kiểm tra lý do bên dưới và gửi lại thông tin chính xác.");

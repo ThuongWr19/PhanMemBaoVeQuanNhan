@@ -45,6 +45,10 @@ public class OfficerRegistrationController {
         return service.reject(id, officerId, reason);
     }
     
-    
+    @GetMapping("/{id}")
+    public RegistrationListItem detail(@PathVariable("id") Long id, Authentication auth) {
+        Long officerId = Long.parseLong(auth.getName());
+        return service.getById(officerId, id);
+    }
     
 }

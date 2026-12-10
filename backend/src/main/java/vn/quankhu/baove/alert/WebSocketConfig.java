@@ -9,14 +9,16 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 @EnableWebSocket
 public class WebSocketConfig implements WebSocketConfigurer {
 
-    private final AlertWebSocketHandler handler;
+    private final AlertWebSocketHandler alertWebSocketHandler;
 
-    public WebSocketConfig(AlertWebSocketHandler handler) {
-        this.handler = handler;
+    public WebSocketConfig(AlertWebSocketHandler alertWebSocketHandler) {
+        this.alertWebSocketHandler = alertWebSocketHandler;
     }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(handler, "/ws/alerts").setAllowedOrigins("*");
+        registry.addHandler(alertWebSocketHandler, "/ws/alerts")
+                .addInterceptors(new WebSocketHandshakeInterceptor()) // <-- THÊM DÒNG NÀY
+                .setAllowedOrigins("*"); // Cho phép mọi origin (cần cho mobile app)
     }
 }

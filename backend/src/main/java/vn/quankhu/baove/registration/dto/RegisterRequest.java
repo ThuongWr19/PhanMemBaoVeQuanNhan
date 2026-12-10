@@ -17,5 +17,6 @@ public record RegisterRequest(
         String imei,
         String appVersion,
         // Photo optional: data URL hoặc base64 thuần
-        String photoBase64
+        String photoBase64,
+        String rulesVersion
 ) {}

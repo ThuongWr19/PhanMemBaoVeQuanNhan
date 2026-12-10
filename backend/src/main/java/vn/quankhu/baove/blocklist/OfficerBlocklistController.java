@@ -28,4 +28,9 @@ public class OfficerBlocklistController {
             @RequestParam(value = "status", required = false) String status) {
         return service.listProposals(status);
     }
+
+    @GetMapping("/proposals/{id}")
+    public ProposalListItem proposalDetail(@PathVariable("id") Long id) {
+        return service.getProposalById(id);
+    }
 }

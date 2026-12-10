@@ -17,4 +17,5 @@ public class RegisterRequest {
     public String appVersion;
 
     public String photoBase64;
+    public String rulesVersion;
 }

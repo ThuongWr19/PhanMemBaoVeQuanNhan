@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import vn.quankhu.baove.audit.AuditService;
 import vn.quankhu.baove.device.Device;
 import vn.quankhu.baove.device.DeviceRepository;
 import vn.quankhu.baove.device.PlatformType;
@@ -34,6 +35,10 @@ import vn.quankhu.baove.officer.OfficerRepository;
 import vn.quankhu.baove.registration.dto.RegisterRequest;
 import vn.quankhu.baove.registration.dto.RegisterResponse;
 import vn.quankhu.baove.registration.dto.RegistrationListItem;
+import vn.quankhu.baove.regulation.Regulation;
+import vn.quankhu.baove.regulation.RegulationAcceptance;
+import vn.quankhu.baove.regulation.RegulationAcceptanceRepository;
+import vn.quankhu.baove.regulation.RegulationRepository;
 import vn.quankhu.baove.soldier.Soldier;
 import vn.quankhu.baove.soldier.SoldierRepository;
 import vn.quankhu.baove.unit.Unit;
@@ -49,6 +54,9 @@ public class RegistrationService {
     private final RegistrationRepository registrationRepo;
     private final UnitRepository unitRepo;
     private final OfficerRepository officerRepo;
+    private final AuditService auditService;
+    private final RegulationRepository regulationRepo;
+    private final RegulationAcceptanceRepository acceptanceRepo;
 
     @Value("${app.device.machine-code-secret}")
     private String machineCodeSecret;
@@ -56,17 +64,29 @@ public class RegistrationService {
     @Value("${app.upload.dir:uploads}")
     private String uploadDir;
 
-    public RegistrationService(SoldierRepository soldierRepo, DeviceRepository deviceRepo, RegistrationRepository registrationRepo, UnitRepository unitRepository, OfficerRepository officerRepo){
+    public RegistrationService(SoldierRepository soldierRepo, DeviceRepository deviceRepo, RegistrationRepository registrationRepo, UnitRepository unitRepository, OfficerRepository officerRepo, AuditService auditService, RegulationRepository regulationRepo, RegulationAcceptanceRepository regulationAcceptanceRepo){
         this.soldierRepo = soldierRepo;
         this.deviceRepo = deviceRepo;
         this.registrationRepo = registrationRepo;
         this.unitRepo = unitRepository;
         this.officerRepo = officerRepo;
+        this.auditService = auditService;
+        this.regulationRepo = regulationRepo;
+        this.acceptanceRepo = regulationAcceptanceRepo;
     }
 
     @Transactional
     public RegisterResponse register(RegisterRequest req){
         validate(req);
+
+        if (req.rulesVersion() == null || req.rulesVersion().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Thiếu phiên bản quy chế đã đồng ý");
+        }
+        Regulation activeReg = regulationRepo
+                .findByVersionAndActiveTrue(req.rulesVersion().trim())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Phiên bản quy chế '" + req.rulesVersion() + "' không tồn tại hoặc đã ngừng hiệu lực"));
 
         Optional<Soldier> found = soldierRepo.findByServiceNumber(req.serviceNumber());
         boolean rosterMatch = false;
@@ -107,6 +127,7 @@ public class RegistrationService {
         String machineCode = UUID.randomUUID().toString();
         String qrSignature = hmacSha256(machineCode);
 
+
         Device device = new Device();
         device.setSoldierId(soldier.getId());
         device.setPlatform(PlatformType.ANDROID);
@@ -133,6 +154,15 @@ public class RegistrationService {
         reg.setRosterMismatchNote(mismatchNote);
         reg.setStatus(rosterMatch ? RegistrationStatus.PENDING : RegistrationStatus.ROSTER_MISMATCH);
         reg = registrationRepo.save(reg);
+
+        if (!acceptanceRepo.existsBySoldierIdAndRegulationId(soldier.getId(), activeReg.getId())) {
+            RegulationAcceptance acc = new RegulationAcceptance();
+            acc.setSoldierId(soldier.getId());
+            acc.setRegulationId(activeReg.getId());
+            acceptanceRepo.save(acc);
+            log.info("[REGULATION ACCEPT] soldier={} regulation={} version={}",
+                    soldier.getId(), activeReg.getId(), activeReg.getVersion());
+        }
 
         log.info("[REGISTER] id={} user={} status={} rosterMatch={}", reg.getId(), req.fullName(), reg.getStatus(), rosterMatch);
         return new RegisterResponse(
@@ -209,6 +239,7 @@ public class RegistrationService {
         r.setRejectReason(null);
         registrationRepo.save(r);
         log.info("[APPROVE] reg={} by officer={}", regId, officerId);
+        auditService.log(officerId, "REGISTRATION_APPROVE", "registration", regId, null);
         return toListItem(r);
     }
 
@@ -221,6 +252,7 @@ public class RegistrationService {
         r.setRejectReason(reason == null || reason.isBlank() ? "Không có lý do cụ thể" : reason);
         registrationRepo.save(r);
         log.info("[REJECT] reg={} by officer={} reason={}", regId, officerId, reason);
+        auditService.log(officerId, "REGISTRATION_REJECT", "registration", regId, "{\"reason\":\"" + esc(reason) + "\"}");
         return toListItem(r);
     }
 
@@ -288,4 +320,21 @@ public class RegistrationService {
         }
     }
 
+    public RegistrationListItem getById(Long officerId, Long regId) {
+        Officer officer = officerRepo.findById(officerId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Officer không tồn tại"));
+        Set<Long> allowedUnitIds = resolveAllowedUnits(officer);
+        Registration r = registrationRepo.findById(regId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy đăng ký"));
+        Soldier s = soldierRepo.findById(r.getSoldierId()).orElse(null);
+        if (s == null || !allowedUnitIds.contains(s.getUnitId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Không có quyền xem đăng ký này");
+        }
+        return toListItem(r);
+    }
+
+    public static String esc(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
+    }
 }

@@ -59,24 +59,26 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Card Quét QR tại chỗ -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="14dp"
+                android:layout_margin="12dp"
                 app:cardCornerRadius="12dp"
                 app:cardBackgroundColor="@color/olive_950">
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:padding="16dp">
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Kiểm tra tận nơi bằng QR"
                         android:textStyle="bold"
-                        android:textColor="@color/white"/>
+                        android:textColor="@color/white" />
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -84,15 +86,13 @@
                         android:textSize="12sp"
                         android:textColor="@color/olive_100"
                         android:layout_marginTop="2dp"
-                        android:layout_marginBottom="12dp"/>
+                        android:layout_marginBottom="12dp" />
 
-                    <com.google.android.material.button.MaterialButton
+                    <Button
                         android:id="@+id/btnScanQr"
                         android:layout_width="match_parent"
-                        android:layout_height="46dp"
-                        android:text="Mở camera quét mã QR"
-                        app:backgroundTint="@color/olive_600"
-                        app:cornerRadius="10dp"/>
+                        android:layout_height="wrap_content"
+                        android:text="Quét mã QR" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -100,60 +100,58 @@
                         android:orientation="horizontal"
                         android:layout_marginTop="10dp"
                         android:gravity="center_vertical">
+
                         <EditText
                             android:id="@+id/etManualCode"
                             android:layout_width="0dp"
                             android:layout_height="40dp"
                             android:layout_weight="1"
                             android:hint="Hoặc nhập mã máy..."
+                            android:inputType="text"
                             android:textColor="@color/white"
-                            android:textColorHint="@color/slate_500"
-                            android:textSize="13sp"
-                            android:backgroundTint="@color/olive_100"
-                            android:singleLine="true"/>
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnVerifyCode"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:layout_marginStart="8dp"
-                            android:text="Kiểm tra"
-                            android:textColor="@color/white"
-                            app:strokeColor="@color/olive_100"
-                            app:cornerRadius="8dp"/>
-                    </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
+                            android:textColorHint="@color/olive_100"
+                            android:backgroundTint="@color/olive_700" />
 
-            <!-- Kết quả quét QR -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/cardQrResult"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="14dp"
-                android:visibility="gone"
-                app:cardCornerRadius="12dp"
-                app:cardBackgroundColor="@color/olive_50"
-                app:strokeColor="@color/olive_700"
-                app:strokeWidth="1dp">
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="12dp">
-                    <TextView
-                        android:id="@+id/tvQrResultTitle"
-                        android:layout_width="wrap_content"
+                        <Button
+                            android:id="@+id/btnCheckManual"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:text="Kiểm tra" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/cardQrResult"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:textStyle="bold"
-                        android:textColor="@color/olive_700"/>
-                    <TextView
-                        android:id="@+id/tvQrResultDetail"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textSize="12sp"
-                        android:textColor="@color/text_secondary"
-                        android:layout_marginTop="2dp"/>
+                        android:orientation="vertical"
+                        android:layout_marginTop="12dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/tvQrResultTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textStyle="bold"
+                            android:textColor="@color/white" />
+
+                        <TextView
+                            android:id="@+id/tvQrResultDetail"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textSize="12sp"
+                            android:textColor="@color/olive_100"
+                            android:layout_marginTop="2dp" />
+
+                        <TextView
+                            android:id="@+id/tvFieldCheckStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Chưa gửi ghi nhận kiểm tra"
+                            android:textSize="12sp"
+                            android:textColor="@color/olive_100"
+                            android:layout_marginTop="6dp" />
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

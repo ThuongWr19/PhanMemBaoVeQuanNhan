@@ -52,6 +52,7 @@ import vn.quankhu.baove.app.admin.DeviceAdminReceiverEx;
 import vn.quankhu.baove.app.api.ApiClient;
 import vn.quankhu.baove.app.api.dto.RegisterRequest;
 import vn.quankhu.baove.app.api.dto.RegisterResponse;
+import vn.quankhu.baove.app.api.dto.RegulationResponse;
 import vn.quankhu.baove.app.api.dto.UnitDto;
 import vn.quankhu.baove.app.util.Prefs;
 
@@ -62,7 +63,7 @@ public class OnboardingActivity extends AppCompatActivity {
     private View viewStep1Bar, viewStep2Bar, viewStep3Bar;
 
     // Step 1: Permissions
-    private TextView tvPermVpnStatus, tvPermAdminStatus, tvPermNotifStatus, tvPermBatteryStatus, tvPermBatteryHint;
+    private TextView tvPermVpnStatus, tvPermAdminStatus, tvPermNotifStatus, tvPermBatteryStatus, tvPermBatteryHint, tvRegulationTitle;
     private Button btnPermVpn, btnPermAdmin, btnPermNotif, btnPermBattery, btnNextStep1;
 
     // Step 2: Soldier Info
@@ -82,6 +83,9 @@ public class OnboardingActivity extends AppCompatActivity {
 
     private ActivityResultLauncher<Intent> vpnLauncher, adminLauncher, batteryLauncher, photoLauncher;
     private ActivityResultLauncher<String> notifLauncher, cameraPermLauncher;
+
+    private String currentRegulationVersion = null;
+    private boolean regulationLoaded = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -321,12 +325,20 @@ public class OnboardingActivity extends AppCompatActivity {
         tvDeviceAndroid.setText("Android " + Build.VERSION.RELEASE);
         tvDeviceId.setText(Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID));
 
+        tvRegulationTitle = findViewById(R.id.tvRegulationTitle);
+        svRegulation = findViewById(R.id.svRegulation);
+        tvScrollHint = findViewById(R.id.tvScrollHint);
+        cbAgree = findViewById(R.id.cbAgree);
+
+        // Tải quy chế từ server
+        loadRegulationFromServer();
+
         // Bắt buộc cuộn hết quy chế mới mở khóa CheckBox (A-04)
         svRegulation.getViewTreeObserver().addOnScrollChangedListener(() -> {
             View child = svRegulation.getChildAt(0);
             if (child != null) {
                 int diff = child.getBottom() - (svRegulation.getHeight() + svRegulation.getScrollY());
-                if (diff <= 20 && !cbAgree.isEnabled()) {
+                if (diff <= 20 && !cbAgree.isEnabled() && regulationLoaded) {
                     cbAgree.setEnabled(true);
                     tvScrollHint.setText("✓ Đã đọc hết quy chế. Tích chọn để xác nhận.");
                     tvScrollHint.setTextColor(ContextCompat.getColor(this, R.color.olive_700));
@@ -340,6 +352,12 @@ public class OnboardingActivity extends AppCompatActivity {
 
     private void submitRegistration() {
         tvError.setVisibility(View.GONE);
+
+        if (!regulationLoaded || currentRegulationVersion == null) {
+            showError("Chưa tải được quy chế. Kiểm tra kết nối máy chủ và thử lại.");
+            return;
+        }
+
         String imei = text(etImei);
         if (imei.length() < 8) {
             showError("Vui lòng nhập IMEI máy (bấm *#06# để lấy)");
@@ -366,6 +384,7 @@ public class OnboardingActivity extends AppCompatActivity {
         req.imei = imei;
         req.appVersion = "1.0.0";
         req.photoBase64 = currentPhotoBase64;
+        req.rulesVersion = currentRegulationVersion;   // MỚI
 
         progress.setVisibility(View.VISIBLE);
         btnSubmit.setEnabled(false);
@@ -384,7 +403,6 @@ public class OnboardingActivity extends AppCompatActivity {
                 Prefs.setLastMessage(OnboardingActivity.this, body.message);
                 Prefs.saveSoldierProfile(OnboardingActivity.this, req.fullName, req.serviceNumber,
                         req.rank.isEmpty() ? "Quân nhân" : req.rank, unit.name);
-
                 new AlertDialog.Builder(OnboardingActivity.this)
                         .setTitle("Đã gửi đăng ký")
                         .setMessage("Mã máy: " + body.machineCode + "\n\n" + body.message)
@@ -426,5 +444,53 @@ public class OnboardingActivity extends AppCompatActivity {
 
     private static String text(TextInputEditText et) {
         return et.getText() == null ? "" : et.getText().toString().trim();
+    }
+    private void loadRegulationFromServer() {
+        cbAgree.setEnabled(false);
+        cbAgree.setChecked(false);
+        tvScrollHint.setText("↓ Đang tải quy chế từ máy chủ...");
+        tvScrollHint.setTextColor(ContextCompat.getColor(this, R.color.amber_700));
+
+        try {
+            ApiClient.get(this).getCurrentRegulation().enqueue(new Callback<RegulationResponse>() {
+                @Override
+                public void onResponse(Call<RegulationResponse> call, Response<RegulationResponse> res) {
+                    if (res.isSuccessful() && res.body() != null) {
+                        RegulationResponse body = res.body();
+                        currentRegulationVersion = body.version;
+                        regulationLoaded = true;
+
+                        if (tvRegulationTitle != null) {
+                            tvRegulationTitle.setText(body.title + " (v" + body.version + ")");
+                        }
+                        // Tìm TextView nội dung trong ScrollView và set text
+                        TextView tvContent = svRegulation.findViewById(R.id.tvRegulationContent);
+                        if (tvContent != null) {
+                            tvContent.setText(body.content);
+                        }
+
+                        tvScrollHint.setText("↓ Cuộn đọc hết quy chế để bật ô xác nhận");
+                        tvScrollHint.setTextColor(ContextCompat.getColor(OnboardingActivity.this, R.color.amber_700));
+                    } else {
+                        handleRegulationLoadError("Không tải được quy chế (HTTP " + res.code() + ")");
+                    }
+                }
+
+                @Override
+                public void onFailure(Call<RegulationResponse> call, Throwable t) {
+                    handleRegulationLoadError("Lỗi mạng khi tải quy chế: " + t.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            handleRegulationLoadError("Lỗi kết nối máy chủ: " + e.getMessage());
+        }
+    }
+
+    private void handleRegulationLoadError(String message) {
+        regulationLoaded = false;
+        currentRegulationVersion = null;
+        cbAgree.setEnabled(false);
+        tvScrollHint.setText("⚠ " + message);
+        tvScrollHint.setTextColor(ContextCompat.getColor(this, R.color.red_600));
     }
 }

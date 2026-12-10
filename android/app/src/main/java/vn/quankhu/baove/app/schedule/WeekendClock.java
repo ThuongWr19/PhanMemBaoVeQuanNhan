@@ -31,7 +31,7 @@ public final class WeekendClock {
 
     public interface WeekendApi {
         @GET("/api/public/weekend/active")
-        Call<WeekendResponse> getActive();
+        Call<WeekendResponse> getActive(@retrofit2.http.Query("machineCode") String machineCode);
     }
 
     public static class WeekendResponse {
@@ -90,7 +90,8 @@ public final class WeekendClock {
                     .addConverterFactory(retrofit2.converter.gson.GsonConverterFactory.create())
                     .build();
 
-            rf.create(WeekendApi.class).getActive()
+            String machineCode = Prefs.getMachineCode(ctx);
+            rf.create(WeekendApi.class).getActive(machineCode)
                     .enqueue(new Callback<WeekendResponse>() {
                         @Override
                         public void onResponse(Call<WeekendResponse> call,

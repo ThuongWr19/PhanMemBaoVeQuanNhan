@@ -1,4 +1,3 @@
-// src/api/dashboard.ts
 import { api } from './client'
 import type { ViolationItem } from './violation'
 
@@ -21,14 +20,8 @@ export interface DetailedDashboardStats {
   acknowledgedAlerts: number
   confiscatedAlerts: number
   installRate: number
-
-  topDomains: {
-    domain: string
-    count: number
-  }[]
-
+  topDomains: { domain: string; count: number }[]
   recentViolations: ViolationItem[]
-
   unitStats: {
     unitId: number
     unitName: string
@@ -39,14 +32,23 @@ export interface DetailedDashboardStats {
   }[]
 }
 
+export interface WeekendState {
+  active: boolean
+  serverTime: string
+  startAt: string
+  endAt: string
+  timezone: string
+}
+
 export const dashboardApi = {
   getStats: () =>
     api.get<DashboardStats>('/api/admin/dashboard/stats').then((r) => r.data),
-
   getDetailedStats: (unitId?: number) =>
     api
       .get<DetailedDashboardStats>('/api/cb1/dashboard/stats', {
         params: unitId ? { unitId } : {},
       })
       .then((r) => r.data),
+  weekend: () =>
+    api.get<WeekendState>('/api/public/weekend/active').then((r) => r.data),
 }

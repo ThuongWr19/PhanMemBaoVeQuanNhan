@@ -113,9 +113,11 @@ public class LocalVpnService extends VpnService {
         }
 
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            EventQueue.enqueue(this, "VPN_OFF", "RED", null, null, "{\"via\":\"user_stop\"}");
-            Prefs.appendPersonalEvent(this, "• Tắt VPN bảo vệ (Đã báo cán bộ)");
-            showProtectionOffAlert("Tắt VPN chặn web");
+            if (!Prefs.isReleased(this)) {
+                EventQueue.enqueue(this, "VPN_OFF", "RED", null, null, "{\"via\":\"user_stop\"}");
+                Prefs.appendPersonalEvent(this, "• Tắt VPN bảo vệ (Đã báo cán bộ)");
+                showProtectionOffAlert("Tắt VPN chặn web");
+            }
             stopVpn();
             return START_NOT_STICKY;
         }
@@ -152,16 +154,20 @@ public class LocalVpnService extends VpnService {
         return START_STICKY;
     }
 
-    @Override public void onRevoke() {
+    @Override
+    public void onRevoke() {
         Log.w(TAG, "VPN revoked by system");
-        EventQueue.enqueue(this, "VPN_OFF", "RED", null, null, "{\"via\":\"onRevoke\"}");
-        Prefs.appendPersonalEvent(this, "• Ngắt kết nối VPN (Đã báo cán bộ)");
-        showProtectionOffAlert("Tắt VPN hoặc bị ứng dụng VPN khác chiếm quyền");
+        if (!Prefs.isReleased(this)) {
+            EventQueue.enqueue(this, "VPN_OFF", "RED", null, null, "{\"via\":\"onRevoke\"}");
+            Prefs.appendPersonalEvent(this, "• Ngắt kết nối VPN (Đã báo cán bộ)");
+            showProtectionOffAlert("Tắt VPN hoặc bị ứng dụng VPN khác chiếm quyền");
+        }
         stopVpn();
         super.onRevoke();
     }
 
-    @Override public void onDestroy() {
+    @Override
+    public void onDestroy() {
         stopVpn();
         SERVICE_RUNNING = false;
         super.onDestroy();
@@ -169,6 +175,11 @@ public class LocalVpnService extends VpnService {
 
     private void startVpn() {
         if (running) return;
+        if (Prefs.isReleased(this)) {
+            Log.i(TAG, "Máy đã được phép gỡ -> không bật lại VPN");
+            stopVpn();
+            return;
+        }
         try {
             Builder b = new Builder();
             b.setSession("BaoVeQN");

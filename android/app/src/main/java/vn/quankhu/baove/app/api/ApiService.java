@@ -9,10 +9,14 @@ import retrofit2.http.GET;
 import retrofit2.http.Header;
 import retrofit2.http.POST;
 import retrofit2.http.Path;
+import retrofit2.http.Query;
 import vn.quankhu.baove.app.api.dto.AlertListItemDto;
 import vn.quankhu.baove.app.api.dto.BlocklistResponse;
+import vn.quankhu.baove.app.api.dto.CoverageDto;
 import vn.quankhu.baove.app.api.dto.EventBatchRequest;
 import vn.quankhu.baove.app.api.dto.EventBatchResponse;
+import vn.quankhu.baove.app.api.dto.FieldCheckDto;
+import vn.quankhu.baove.app.api.dto.FieldCheckRequestDto;
 import vn.quankhu.baove.app.api.dto.HeartbeatRequest;
 import vn.quankhu.baove.app.api.dto.HeartbeatResponse;
 import vn.quankhu.baove.app.api.dto.LoginRequest;
@@ -21,6 +25,8 @@ import vn.quankhu.baove.app.api.dto.OtpVerifyRequest;
 import vn.quankhu.baove.app.api.dto.OtpVerifyResponse;
 import vn.quankhu.baove.app.api.dto.RegisterRequest;
 import vn.quankhu.baove.app.api.dto.RegisterResponse;
+import vn.quankhu.baove.app.api.dto.RegistrationListItemDto;
+import vn.quankhu.baove.app.api.dto.RegulationResponse;
 import vn.quankhu.baove.app.api.dto.UnitDto;
 
 public interface ApiService {
@@ -100,4 +106,25 @@ public interface ApiService {
             @retrofit2.http.Query("page") int page,
             @retrofit2.http.Query("size") int size
     );
+
+    @POST("/api/public/commands/ack")
+    retrofit2.Call<okhttp3.ResponseBody> ackCommand(@Body java.util.Map<String, String> body);
+
+    @GET("/api/public/regulations/current")
+    Call<RegulationResponse> getCurrentRegulation();
+
+    // ===== S-05b: ghi nhận kiểm tra tận nơi =====
+    @POST("api/cb1/field-checks")
+    Call<FieldCheckDto> recordFieldCheck(
+            @Header("Authorization") String auth,
+            @Body FieldCheckRequestDto body);
+
+    @GET("api/cb1/field-checks/latest")
+    Call<FieldCheckDto> latestFieldCheck(
+            @Header("Authorization") String auth,
+            @Query("machineCode") String machineCode);
+
+    @GET("api/cb1/coverage")
+    Call<CoverageDto> coverage(
+            @Header("Authorization") String auth);
 }

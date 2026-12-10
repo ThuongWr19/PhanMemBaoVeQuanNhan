@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import vn.quankhu.baove.alert.dto.AlertListItem;
+import vn.quankhu.baove.audit.AuditService;
 import vn.quankhu.baove.alert.dto.AlertAckRequest;
 import vn.quankhu.baove.alert.dto.AlertConfiscateRequest;
 import vn.quankhu.baove.device.Device;
@@ -16,6 +17,7 @@ import vn.quankhu.baove.event.Event;
 import vn.quankhu.baove.event.EventRepository;
 import vn.quankhu.baove.officer.Officer;
 import vn.quankhu.baove.officer.OfficerRepository;
+import vn.quankhu.baove.officer.UnitOfficerAssignmentService;
 import vn.quankhu.baove.officer.UserRole;
 import vn.quankhu.baove.soldier.Soldier;
 import vn.quankhu.baove.soldier.SoldierRepository;
@@ -38,6 +40,9 @@ public class AlertService {
     private final DeviceRepository deviceRepo;
     private final OfficerRepository officerRepo;
     private final AlertWebSocketHandler wsHandler;
+    private final AuditService auditService;
+    private final AlertNotificationRepository notifRepo;
+    private final UnitOfficerAssignmentService assignmentService;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public AlertService(AlertRepository alertRepo,
@@ -47,7 +52,10 @@ public class AlertService {
                         UnitRepository unitRepo,
                         DeviceRepository deviceRepo,
                         OfficerRepository officerRepo,
-                        AlertWebSocketHandler wsHandler) {
+                        AlertWebSocketHandler wsHandler,
+                        AuditService auditService,
+                        AlertNotificationRepository alertNotificationRepo,
+                        UnitOfficerAssignmentService assignmentService) {
         this.alertRepo = alertRepo;
         this.ackRepo = ackRepo;
         this.eventRepo = eventRepo;
@@ -56,14 +64,17 @@ public class AlertService {
         this.deviceRepo = deviceRepo;
         this.officerRepo = officerRepo;
         this.wsHandler = wsHandler;
+        this.auditService = auditService;
+        this.notifRepo = alertNotificationRepo;
+        this.assignmentService = assignmentService;
     }
 
     /** Tạo Alert từ Event và đẩy WebSocket tới CB1. */
-    @Transactional
+        @Transactional
     public void createFromEvent(Event e) {
         Soldier s = soldierRepo.findById(e.getSoldierId()).orElse(null);
         if (s == null) return;
-
+        
         Alert a = new Alert();
         a.setEventId(e.getId());
         a.setSoldierId(e.getSoldierId());
@@ -71,17 +82,33 @@ public class AlertService {
         a.setSeverity(e.getSeverity());
         a.setStatus(AlertStatus.NEW);
         a.setAssignedUnitId(s.getUnitId());
-
-        Officer cb1 = officerRepo
-                .findFirstByRoleAndUnitId(UserRole.CB1, s.getUnitId())
-                .orElse(null);
-        if (cb1 != null) a.setAssignedTo(cb1.getId());
-        a = alertRepo.save(a);
-
-        if (cb1 != null) {
-            pushRealtime(a, e, s, cb1);
+        
+        // === LOGIC GÁN CB1 MỚI (CÓ FALLBACK) ===
+        Officer assignedCb1 = null;
+        
+        // 1. Ưu tiên tìm CB1 được gán cố định trong bảng mapping
+        Optional<Officer> primaryCb1Opt = assignmentService.findPrimaryCb1(s.getUnitId());
+        if (primaryCb1Opt.isPresent()) {
+            assignedCb1 = primaryCb1Opt.get();
         } else {
-            log.warn("[ALERT] khong tim thay CB1 cho unit={} alert={}", s.getUnitId(), a.getId());
+            // 2. Fallback: Nếu chưa gán trong bảng mapping, quay về cách cũ 
+            // (lấy CB1 đầu tiên tìm thấy trong đơn đó) để đảm bảo alert không bị "mồ côi".
+            assignedCb1 = officerRepo.findFirstByRoleAndUnitId(UserRole.CB1, s.getUnitId()).orElse(null);
+            
+            if (assignedCb1 == null) {
+                log.warn("[ALERT] Không tìm thấy CB1 nào cho đơn vị {} của soldier {}", 
+                         s.getUnitId(), s.getId());
+            }
+        }
+        
+        if (assignedCb1 == null) {
+            a.setAssignedTo(assignedCb1.getId());
+        }
+        
+        a = alertRepo.save(a);
+        
+        if (assignedCb1 != null) {
+            pushRealtime(a, e, s, assignedCb1);
         }
     }
 
@@ -103,6 +130,7 @@ public class AlertService {
             payload.put("occurredAt", e.getOccurredAt().toString());
 
             wsHandler.sendToOfficer(cb1.getId(), mapper.writeValueAsString(payload));
+            saveNotification(cb1.getId(), a.getId(), NotificationType.NEW_ALERT, mapper.writeValueAsString(payload));
             log.info("[WS PUSH] alert={} -> officer={} ({})", a.getId(), cb1.getId(), cb1.getUsername());
         } catch (Exception ex) {
             log.warn("[WS PUSH] fail alert={}: {}", a.getId(), ex.getMessage());
@@ -140,6 +168,7 @@ public class AlertService {
             payload.put("reason", "CB1 không xử lý trong 30 phút");
 
             wsHandler.sendToOfficer(cb2Id, mapper.writeValueAsString(payload));
+            saveNotification(cb2Id, alertId, NotificationType.ESCALATED_TO_CB2, mapper.writeValueAsString(payload));
             log.info("[WS PUSH-ESCALATE] alert={} -> CB2 officer={}", a.getId(), cb2Id);
         } catch (Exception ex) {
             log.warn("[WS PUSH-ESCALATE] fail alert={}: {}", alertId, ex.getMessage());
@@ -237,6 +266,8 @@ public class AlertService {
         log.info("[ALERT ACK] alert={} by={}", alertId, officerId);
 
         pushAck(alertId, officerId);
+        auditService.log(officerId, "ALERT_ACK", "alert", alertId, null);
+        markAllRead(alertId);
     }
 
     @Transactional
@@ -264,5 +295,39 @@ public class AlertService {
         log.info("[ALERT CONFISCATE] alert={} by={}", alertId, officerId);
 
         pushConfiscate(alertId, officerId);
+        auditService.log(officerId, "ALERT_CONFISCATE", "alert", alertId, null);
+        markAllRead(alertId);
+    }
+
+        private void saveNotification(Long officerId, Long alertId, NotificationType type, String payloadJson) {
+        try {
+            AlertNotification n = new AlertNotification();
+            n.setOfficerId(officerId);
+            n.setAlertId(alertId);
+            n.setType(type);
+            n.setTitle("Cảnh báo vi phạm");
+            n.setBody(null);
+            n.setPayloadJson(payloadJson);
+            n.setRemindAt(Instant.now().plusSeconds(300));
+            n.setRemindCount(0);
+            notifRepo.save(n);
+        } catch (Exception ex) {
+            log.warn("[NOTIF] lưu thông báo thất bại alert={}: {}", alertId, ex.getMessage());
+        }
+    }
+
+    @Transactional
+    public void markRead(Long alertId, Long officerId) {
+        List<AlertNotification> list = notifRepo.findByAlertIdAndOfficerIdAndReadAtIsNull(alertId, officerId);
+        Instant now = Instant.now();
+        list.forEach(n -> n.setReadAt(now));
+        notifRepo.saveAll(list);
+    }
+
+    private void markAllRead(Long alertId) {
+        List<AlertNotification> list = notifRepo.findByAlertIdAndReadAtIsNull(alertId);
+        Instant now = Instant.now();
+        list.forEach(n -> n.setReadAt(now));
+        notifRepo.saveAll(list);
     }
 }

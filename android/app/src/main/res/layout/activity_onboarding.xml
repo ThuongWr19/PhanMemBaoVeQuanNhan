@@ -638,20 +638,31 @@
                     android:textColor="@color/text_primary"
                     android:layout_marginBottom="6dp"/>
 
-                <ScrollView
-                    android:id="@+id/svRegulation"
-                    android:layout_width="match_parent"
-                    android:layout_height="150dp"
-                    android:background="@drawable/bg_spinner"
-                    android:padding="12dp">
+                    <!-- Tiêu đề quy chế (MỚI) -->
                     <TextView
-                        android:layout_width="match_parent"
+                        android:id="@+id/tvRegulationTitle"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:lineSpacingExtra="4dp"
+                        android:text="Đang tải quy chế..."
+                        android:textStyle="bold"
                         android:textColor="@color/text_primary"
-                        android:textSize="13sp"
-                        android:text="1. Phạm vi hoạt động: Phần mềm chỉ bật bảo vệ trong khung 2 ngày cuối tuần (00:00 Thứ Bảy đến 23:59 Chủ nhật) hoặc khung mở thêm theo lệnh chỉ huy.\n\n2. Không truy cập các trang web cờ bạc, cá độ, lừa đảo, ma túy. Nếu bấm nhầm 1 lần hệ thống chỉ ghi nhận; cố tình vào lại trong vòng 2 phút sẽ báo cảnh báo đỏ tới cán bộ đại đội.\n\n3. Không tự ý tắt VPN, tắt quyền quản trị thiết bị hoặc gỡ cài đặt khi chưa được cấp trên cho phép.\n\n4. Quyền riêng tư: App không đọc tin nhắn, cuộc gọi, ảnh, danh bạ, vị trí và không gửi lịch sử duyệt web. Chỉ gửi tên miền bị chặn và trạng thái bảo vệ.\n\n5. Mọi vi phạm được xử lý theo quy chế của đơn vị."/>
-                </ScrollView>
+                        android:layout_marginBottom="6dp"/>
+
+                    <ScrollView
+                        android:id="@+id/svRegulation"
+                        android:layout_width="match_parent"
+                        android:layout_height="150dp"
+                        android:background="@drawable/bg_spinner"
+                        android:padding="12dp">
+                        <TextView
+                            android:id="@+id/tvRegulationContent"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:lineSpacingExtra="4dp"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
+                            android:text="Đang tải nội dung quy chế từ máy chủ..."/>
+                    </ScrollView>
 
                 <TextView
                     android:id="@+id/tvScrollHint"

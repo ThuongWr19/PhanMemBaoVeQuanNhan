@@ -33,4 +33,9 @@ public class AdminBlocklistController {
         Long adminId = Long.parseLong(auth.getName());
         return service.reject(id, adminId);
     }
+    
+    @GetMapping("/proposals/{id}")
+    public ProposalListItem proposalDetail(@PathVariable("id") Long id) {
+        return service.getProposalById(id);
+    }
 }

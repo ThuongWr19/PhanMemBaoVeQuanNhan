@@ -1,10 +1,12 @@
 package vn.quankhu.baove.violation;
 
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
-
+import org.springframework.web.server.ResponseStatusException;
 import vn.quankhu.baove.common.OfficerUnitAccessService;
+import vn.quankhu.baove.violation.dto.ViolationListItem;
 import vn.quankhu.baove.violation.dto.ViolationPageResponse;
 
 import java.time.Instant;
@@ -39,7 +41,6 @@ public class ViolationController {
             @RequestParam(required = false) Long soldierId
     ) {
         Long officerId = Long.parseLong(auth.getName());
-
         OfficerUnitAccessService.UnitAccess access = unitAccess.resolve(officerId);
         unitAccess.requireUnitAllowed(access, unitId);
 
@@ -57,5 +58,29 @@ public class ViolationController {
                 page,
                 size
         );
+    }
+
+    @GetMapping("/{eventId}")
+    public ViolationListItem detail(
+            @PathVariable("eventId") Long eventId,
+            Authentication auth
+    ) {
+        Long officerId = Long.parseLong(auth.getName());
+        OfficerUnitAccessService.UnitAccess access = unitAccess.resolve(officerId);
+
+        ViolationListItem item = repository.findByEventId(
+                eventId,
+                access.allAccess(),
+                access.allowedUnitIds()
+        );
+
+        if (item == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Không tìm thấy vi phạm hoặc không có quyền xem"
+            );
+        }
+
+        return item;
     }
 }

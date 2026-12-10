@@ -6,6 +6,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+
+import vn.quankhu.baove.audit.AuditService;
 import vn.quankhu.baove.blocklist.dto.BlocklistResponse;
 import vn.quankhu.baove.blocklist.dto.ProposalListItem;
 import vn.quankhu.baove.blocklist.dto.ProposeDomainRequest;
@@ -22,13 +24,16 @@ public class BlocklistService {
     private final BlockDomainRepository domainRepo;
     private final BlocklistVersionRepository versionRepo;
     private final OfficerRepository officerRepo;
+    private final AuditService auditService;
 
     public BlocklistService(BlockDomainRepository domainRepo,
                             BlocklistVersionRepository versionRepo,
-                            OfficerRepository officerRepo) {
+                            OfficerRepository officerRepo,
+                            AuditService auditService) {
         this.domainRepo = domainRepo;
         this.versionRepo = versionRepo;
         this.officerRepo = officerRepo;
+        this.auditService = auditService;
     }
 
     public BlocklistResponse getPublicBlocklist() {
@@ -100,6 +105,8 @@ public class BlocklistService {
 
         log.info("[BLOCKLIST APPROVE] id={} domain={} version={} by={}",
                 d.getId(), d.getDomain(), newVersion, adminId);
+
+        auditService.log(adminId, "BLOCKLIST_APPROVE", "block_domain", domainId, null);
         return toItem(d);
     }
 
@@ -112,6 +119,7 @@ public class BlocklistService {
         d.setApprovedAt(Instant.now());
         domainRepo.save(d);
         log.info("[BLOCKLIST REJECT] id={} domain={} by={}", d.getId(), d.getDomain(), adminId);
+        auditService.log(adminId, "BLOCKLIST_REJECT", "block_domain", domainId, null);
         return toItem(d);
     }
 
@@ -126,5 +134,11 @@ public class BlocklistService {
                 d.getVersionAdded(),
                 d.getCreatedAt()
         );
+    }
+
+    public ProposalListItem getProposalById(Long domainId) {
+        BlockDomain d = domainRepo.findById(domainId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Domain không tồn tại"));
+        return toItem(d);
     }
 }

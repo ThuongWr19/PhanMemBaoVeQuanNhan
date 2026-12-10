@@ -214,6 +214,9 @@ public class MainActivity extends AppCompatActivity {
         if (autoStartRequested) {
             return;
         }
+        if (Prefs.isReleased(this)) {
+            return;
+        }
 
         if (!AppMode.isSoldier(this)) {
             return;
@@ -238,6 +241,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void maybeStartProtectionWatch() {
         if (!AppMode.isSoldier(this)) {
+            return;
+        }
+
+        if (Prefs.isReleased(this)) {
             return;
         }
 

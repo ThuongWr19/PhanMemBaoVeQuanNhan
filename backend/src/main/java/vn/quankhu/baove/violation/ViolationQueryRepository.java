@@ -2,7 +2,6 @@ package vn.quankhu.baove.violation;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-
 import vn.quankhu.baove.violation.dto.ViolationListItem;
 import vn.quankhu.baove.violation.dto.ViolationPageResponse;
 
@@ -30,6 +29,10 @@ public class ViolationQueryRepository {
             LEFT JOIN units u ON u.id = s.unit_id
             LEFT JOIN devices d ON d.id = e.device_id
             LEFT JOIN alerts a ON a.event_id = e.id
+            LEFT JOIN alert_acks aa ON aa.alert_id = a.id
+            LEFT JOIN officers o_assigned ON o_assigned.id = a.assigned_to
+            LEFT JOIN officers o_escalated ON o_escalated.id = a.escalated_to
+            LEFT JOIN officers o_ack ON o_ack.id = aa.officer_id
             """;
 
     private static final String BASE_SELECT = """
@@ -39,16 +42,46 @@ public class ViolationQueryRepository {
                 e.event_type,
                 e.severity,
                 e.domain,
+                e.category,
+                e.detail_json,
                 e.occurred_at,
+                e.received_at,
+
                 e.soldier_id,
                 s.full_name AS soldier_name,
                 s.service_number,
+                s.rank AS soldier_rank,
+                s.position AS soldier_position,
+                s.phone AS soldier_phone,
+
                 s.unit_id,
                 u.name AS unit_name,
+                u.code AS unit_code,
+
                 e.device_id,
+                d.brand AS device_brand,
                 d.model AS device_model,
+                d.imei,
+                d.machine_code,
+
                 a.id AS alert_id,
-                a.status AS alert_status
+                a.status AS alert_status,
+                a.created_at AS alert_created_at,
+                a.acked_at AS alert_acked_at,
+                a.resolved_at AS alert_resolved_at,
+                a.assigned_to AS alert_assigned_to,
+                o_assigned.full_name AS alert_assigned_to_name,
+                a.escalated_to AS alert_escalated_to,
+                o_escalated.full_name AS alert_escalated_to_name,
+                a.escalated_at AS alert_escalated_at,
+
+                aa.officer_id AS ack_officer_id,
+                o_ack.full_name AS ack_officer_name,
+                aa.acked_at,
+                aa.confiscated_at,
+                aa.handling_form,
+                aa.handling_note,
+                aa.is_false_positive
             """;
 
     public ViolationPageResponse search(
@@ -119,10 +152,11 @@ public class ViolationQueryRepository {
                         lower(s.full_name) LIKE ?
                         OR lower(s.service_number) LIKE ?
                         OR lower(e.domain) LIKE ?
+                        OR lower(e.event_code) LIKE ?
                     )
                     """);
-
             String like = "%" + keyword.toLowerCase() + "%";
+            params.add(like);
             params.add(like);
             params.add(like);
             params.add(like);
@@ -162,54 +196,83 @@ public class ViolationQueryRepository {
         return new ViolationPageResponse(content, page, size, totalElements, totalPages);
     }
 
+    public ViolationListItem findByEventId(
+            Long eventId,
+            boolean allAccess,
+            Set<Long> allowedUnitIds
+    ) {
+        String sql = BASE_SELECT + BASE_FROM + " WHERE e.id = ? ";
+        List<ViolationListItem> rows = jdbc.query(sql, this::mapRow, eventId);
+
+        if (rows.isEmpty()) return null;
+
+        ViolationListItem item = rows.get(0);
+
+        if (!allAccess) {
+            if (item.unitId() == null || !allowedUnitIds.contains(item.unitId())) {
+                return null;
+            }
+        }
+
+        return item;
+    }
+
     private ViolationListItem mapRow(ResultSet rs, int rowNum) throws SQLException {
-        long eventId = rs.getLong("event_id");
-
-        String eventCode = rs.getString("event_code");
-        String eventType = rs.getString("event_type");
-        String severity = rs.getString("severity");
-        String domain = rs.getString("domain");
-
-        Timestamp occurredTs = rs.getTimestamp("occurred_at");
-        Instant occurredAt = occurredTs != null ? occurredTs.toInstant() : null;
-
-        long soldierIdRaw = rs.getLong("soldier_id");
-        Long soldierId = rs.wasNull() ? null : soldierIdRaw;
-
-        String soldierName = rs.getString("soldier_name");
-        String serviceNumber = rs.getString("service_number");
-
-        long unitIdRaw = rs.getLong("unit_id");
-        Long unitId = rs.wasNull() ? null : unitIdRaw;
-
-        String unitName = rs.getString("unit_name");
-
-        long deviceIdRaw = rs.getLong("device_id");
-        Long deviceId = rs.wasNull() ? null : deviceIdRaw;
-
-        String deviceModel = rs.getString("device_model");
-
-        long alertIdRaw = rs.getLong("alert_id");
-        Long alertId = rs.wasNull() ? null : alertIdRaw;
-
-        String alertStatus = rs.getString("alert_status");
-
         return new ViolationListItem(
-                eventId,
-                eventCode,
-                eventType,
-                severity,
-                domain,
-                occurredAt,
-                soldierId,
-                soldierName,
-                serviceNumber,
-                unitId,
-                unitName,
-                deviceId,
-                deviceModel,
-                alertId,
-                alertStatus
+                rs.getLong("event_id"),
+                rs.getString("event_code"),
+                rs.getString("event_type"),
+                rs.getString("severity"),
+                rs.getString("domain"),
+                rs.getString("category"),
+                rs.getString("detail_json"),
+                toInstant(rs.getTimestamp("occurred_at")),
+                toInstant(rs.getTimestamp("received_at")),
+
+                nullableLong(rs, "soldier_id"),
+                rs.getString("soldier_name"),
+                rs.getString("service_number"),
+                rs.getString("soldier_rank"),
+                rs.getString("soldier_position"),
+                rs.getString("soldier_phone"),
+
+                nullableLong(rs, "unit_id"),
+                rs.getString("unit_name"),
+                rs.getString("unit_code"),
+
+                nullableLong(rs, "device_id"),
+                rs.getString("device_brand"),
+                rs.getString("device_model"),
+                rs.getString("imei"),
+                rs.getString("machine_code"),
+
+                nullableLong(rs, "alert_id"),
+                rs.getString("alert_status"),
+                toInstant(rs.getTimestamp("alert_created_at")),
+                toInstant(rs.getTimestamp("alert_acked_at")),
+                toInstant(rs.getTimestamp("alert_resolved_at")),
+                nullableLong(rs, "alert_assigned_to"),
+                rs.getString("alert_assigned_to_name"),
+                nullableLong(rs, "alert_escalated_to"),
+                rs.getString("alert_escalated_to_name"),
+                toInstant(rs.getTimestamp("alert_escalated_at")),
+
+                nullableLong(rs, "ack_officer_id"),
+                rs.getString("ack_officer_name"),
+                toInstant(rs.getTimestamp("acked_at")),
+                toInstant(rs.getTimestamp("confiscated_at")),
+                rs.getString("handling_form"),
+                rs.getString("handling_note"),
+                rs.getBoolean("is_false_positive")
         );
+    }
+
+    private Instant toInstant(Timestamp ts) {
+        return ts != null ? ts.toInstant() : null;
+    }
+
+    private Long nullableLong(ResultSet rs, String col) throws SQLException {
+        long v = rs.getLong(col);
+        return rs.wasNull() ? null : v;
     }
 }

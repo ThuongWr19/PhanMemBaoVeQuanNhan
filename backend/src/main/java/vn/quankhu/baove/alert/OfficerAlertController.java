@@ -7,6 +7,7 @@ import vn.quankhu.baove.alert.dto.AlertConfiscateRequest;
 import vn.quankhu.baove.alert.dto.AlertListItem;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/cb1/alerts")
@@ -39,5 +40,11 @@ public class OfficerAlertController {
                            Authentication auth) {
         Long officerId = Long.parseLong(auth.getName());
         alertService.confiscate(id, officerId, req);
+    }
+
+    @PostMapping("/{id}/read")
+    public Map<String, Object> read(@PathVariable("id") Long id, Authentication auth) {
+        alertService.markRead(id, Long.parseLong(auth.getName()));
+        return Map.of("ok", true);
     }
 }

@@ -1,0 +1,14 @@
+server:
+  error:
+    include-message: never
+    include-binding-errors: never
+
+app:
+  auth:
+    expose-otp: false
+  jwt:
+    expire-minutes: 30
+
+logging:
+  level:
+    vn.quankhu.baove: INFO
