@@ -56,6 +56,7 @@ public class Alert {
 
     // getters / setters
     public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
     public Long getEventId() { return eventId; }
     public void setEventId(Long eventId) { this.eventId = eventId; }
     public Long getSoldierId() { return soldierId; }
@@ -79,4 +80,5 @@ public class Alert {
     public Instant getResolvedAt() { return resolvedAt; }
     public void setResolvedAt(Instant resolvedAt) { this.resolvedAt = resolvedAt; }
     public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

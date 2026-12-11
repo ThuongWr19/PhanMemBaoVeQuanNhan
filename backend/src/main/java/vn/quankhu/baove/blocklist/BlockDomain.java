@@ -60,6 +60,7 @@ public class BlockDomain {
     public Instant getCreatedAt() { return createdAt; }
 
     // setters
+    public void setId(Long id) { this.id = id; }
     public void setDomain(String domain) { this.domain = domain; }
     public void setCategory(BlockCategory category) { this.category = category; }
     public void setStatus(BlockStatus status) { this.status = status; }

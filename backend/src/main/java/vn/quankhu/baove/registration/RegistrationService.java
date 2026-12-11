@@ -97,14 +97,34 @@ public class RegistrationService {
             mismatchNote = "Số hiệu '" + req.serviceNumber() + "' không có trong quân số";
         else{
             soldier = found.get();
-            boolean nameOk = soldier.getFullName().equalsIgnoreCase(req.fullName());
+            
+            // So sánh họ tên đã chuẩn hóa (bỏ dấu)
+            String dbNameNormalized = normalizeName(soldier.getFullName());
+            String inputNameNormalized = normalizeName(req.fullName());
+            boolean nameOk = !dbNameNormalized.isEmpty() 
+                    && dbNameNormalized.equals(inputNameNormalized);
+            
+            // So sánh ngày sinh linh hoạt (chấp nhận nhiều format)
             boolean dobOk = true;
-            if(req.birthDate() != null && soldier.getBirthDate() != null)
-                dobOk = soldier.getBirthDate().toString().equals(req.birthDate());
-            if(nameOk && dobOk)
+            if (req.birthDate() != null && !req.birthDate().isBlank() 
+                    && soldier.getBirthDate() != null) {
+                dobOk = isSameBirthDate(soldier.getBirthDate(), req.birthDate());
+            }
+            
+            if(nameOk && dobOk) {
                 rosterMatch = true;
-            else
-                mismatchNote = "Thông tin không khớp quân số (Họ tên hoặc ngày sinh)";
+                log.info("[REGISTER] Roster match OK: input='{}' vs db='{}', dob='{}' vs '{}'",
+                        req.fullName(), soldier.getFullName(),
+                        req.birthDate(), soldier.getBirthDate());
+            } else {
+                mismatchNote = "Thông tin không khớp quân số"
+                        + (nameOk ? "" : " (Họ tên)")
+                        + (dobOk ? "" : " (Ngày sinh)");
+                log.warn("[REGISTER] Roster mismatch: nameOk={}, dobOk={}, input='{}|{}', db='{}|{}'",
+                        nameOk, dobOk,
+                        req.fullName(), req.birthDate(),
+                        soldier.getFullName(), soldier.getBirthDate());
+            }
         }
 
         if(found.isEmpty()){
@@ -337,4 +357,41 @@ public class RegistrationService {
         if (s == null) return "";
         return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
     }
+
+    private static String normalizeName(String s) {
+        if (s == null) return "";
+        // NFD: tách ký tự gốc và dấu ra riêng
+        String normalized = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD);
+        // Xóa tất cả ký tự thuộc nhóm MARK (dấu)
+        normalized = normalized.replaceAll("\\p{M}", "");
+        // Thay đ/Đ thành d/D (vì NFD không tách được đ)
+        normalized = normalized.replace('đ', 'd').replace('Đ', 'D');
+        return normalized.trim().toLowerCase();
+    }
+
+    private static boolean isSameBirthDate(java.time.LocalDate dbDate, String inputDate) {
+        if (dbDate == null || inputDate == null || inputDate.isBlank()) return false;
+        
+        String trimmed = inputDate.trim();
+        
+        // Thử parse theo các format phổ biến
+        java.time.format.DateTimeFormatter[] formats = {
+            java.time.format.DateTimeFormatter.ISO_LOCAL_DATE,  // yyyy-MM-dd
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"),
+            java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy"),
+            java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd"),
+            java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"),
+        };
+        
+        for (java.time.format.DateTimeFormatter fmt : formats) {
+            try {
+                java.time.LocalDate parsed = java.time.LocalDate.parse(trimmed, fmt);
+                if (parsed.equals(dbDate)) return true;
+            } catch (Exception ignored) {
+                // Thử format tiếp theo
+            }
+        }
+        return false;
+    }
+
 }

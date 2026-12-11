@@ -52,6 +52,7 @@ public class Soldier {
     public Instant    getUpdatedAt()       { return updatedAt; }
 
     // setters
+    public void setId(Long id) { this.id = id; }
     public void setFullName(String fullName)          { this.fullName = fullName; }
     public void setServiceNumber(String serviceNumber){ this.serviceNumber = serviceNumber; }
     public void setBirthDate(LocalDate birthDate)     { this.birthDate = birthDate; }

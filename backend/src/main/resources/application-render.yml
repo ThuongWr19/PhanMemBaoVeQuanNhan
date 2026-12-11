@@ -1,0 +1,53 @@
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+    include-binding-errors: never
+
+spring:
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      connection-timeout: 30000
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+    expire-minutes: 30
+  auth:
+    otp-required: true
+    expose-otp: false          # ⚠️ TẮT trong production
+    session-ttl-minutes: 10
+  device:
+    machine-code-secret: ${MACHINE_CODE_SECRET}
+  upload:
+    dir: /data/uploads
+    apk-dir: /data/apks
+  cors:
+    allowed-origins: ${APP_CORS_ORIGINS}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    root: WARN
+    vn.quankhu.baove: INFO

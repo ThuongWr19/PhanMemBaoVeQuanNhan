@@ -69,6 +69,7 @@ public class Device {
     public Instant getCreatedAt() { return createdAt; }
 
     // ===== setters =====
+    public void setId(Long id) { this.id = id; }
     public void setSoldierId(Long soldierId) { this.soldierId = soldierId; }
     public void setPlatform(PlatformType platform) { this.platform = platform; }
     public void setBrand(String brand) { this.brand = brand; }

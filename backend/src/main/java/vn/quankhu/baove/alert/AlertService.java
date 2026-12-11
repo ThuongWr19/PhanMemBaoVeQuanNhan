@@ -101,7 +101,7 @@ public class AlertService {
             }
         }
         
-        if (assignedCb1 == null) {
+        if (assignedCb1 != null) {
             a.setAssignedTo(assignedCb1.getId());
         }
         
