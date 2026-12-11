@@ -33,7 +33,7 @@ public class SecurityConfig {
      *
      * Ví dụ: APP_CORS_ORIGINS=http://192.168.1.5,http://192.168.1.5:5173,http://localhost:5173
      */
-    @Value("${app.cors.allowed-origins:http://localhost,http://localhost:80,http://localhost:5173,http://127.0.0.1,http://127.0.0.1:80,http://127.0.0.1:5173,http://192.168.1.5,http://192.168.1.5:5173,https://webadmin-5fac.onrender.com}")
+    @Value("${app.cors.allowed-origins:http://localhost,http://localhost:80,http://localhost:5173,http://127.0.0.1,http://127.0.0.1:80,http://127.0.0.1:5173,http://192.168.1.5,http://192.168.1.5:5173,https://phanmembaovequannhan-1.onrender.com}")
     private String allowedOriginsConfig;
 
     public SecurityConfig(JwtAuthFiler jwtAuthFiler) {
