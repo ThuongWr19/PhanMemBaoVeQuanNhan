@@ -5,13 +5,14 @@ server:
     include-binding-errors: never
 
 spring:
+  application:
+    name: baove-backend
   datasource:
-    url: ${DATABASE_URL}
-    username: ${DATABASE_USER}
-    password: ${DATABASE_PASSWORD}
-    hikari:
-      maximum-pool-size: 5
-      connection-timeout: 30000
+    # Xây dựng URL chuẩn từ các biến môi trường riêng lẻ của Render
+    url: jdbc:postgresql://${PGHOST}:${PGPORT}/${PGDATABASE}
+    username: ${PGUSER}
+    password: ${PGPASSWORD}
+    driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
       ddl-auto: none
