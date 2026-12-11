@@ -5,7 +5,7 @@ server:
 
 app:
   auth:
-    expose-otp: false
+    expose-otp: true
   jwt:
     expire-minutes: 30
 
