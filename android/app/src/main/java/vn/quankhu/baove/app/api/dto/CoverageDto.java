@@ -11,5 +11,8 @@ public class CoverageDto {
         public String service_number;
         public String full_name;
         public String unit_name;
+        public String phone;        // chỉ có ở notInstalled
+        public Boolean in_roster;   // chỉ có ở notInstalled
+        public String last_seen_at; // chỉ có ở inactiveLastFrame
     }
 }

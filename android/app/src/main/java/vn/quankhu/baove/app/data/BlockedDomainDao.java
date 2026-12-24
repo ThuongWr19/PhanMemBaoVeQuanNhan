@@ -12,9 +12,6 @@ public interface BlockedDomainDao {
     @Query("SELECT * FROM blocked_domains")
     List<BlockedDomain> getAll();
 
-    @Query("SELECT domain FROM blocked_domains")
-    List<String> getAllDomains();
-
     @Query("SELECT COUNT(*) FROM blocked_domains")
     int count();
 

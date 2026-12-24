@@ -117,6 +117,8 @@ public final class WeekendClock {
                                             elapsedRealtimeAtSyncMs
                                     );
 
+                                    ProtectionScheduler.scheduleNext(ctx.getApplicationContext());
+
                                     Log.i(TAG, "Weekend sync OK, active=" + b.active);
                                 } catch (Exception e) {
                                     Log.e(TAG, "parse weekend response fail", e);
@@ -159,6 +161,12 @@ public final class WeekendClock {
 
         Instant now = Instant.ofEpochMilli(serverNowMs);
         return !now.isBefore(cachedStart) && !now.isAfter(cachedEnd);
+    }
+
+    /** Số ms tới lúc khung đã lưu bắt đầu; <= 0 nếu đã bắt đầu hoặc chưa có lịch. */
+    public static long msUntilStart() {
+        long now = currentServerNowMs();
+        return cachedStart == null || now == 0L ? 0L : cachedStart.toEpochMilli() - now;
     }
 
     public static String getCurrentWindowKey() {

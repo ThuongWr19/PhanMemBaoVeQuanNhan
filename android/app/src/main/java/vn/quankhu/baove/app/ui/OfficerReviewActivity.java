@@ -1,26 +1,41 @@
 package vn.quankhu.baove.app.ui;
 
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.net.Uri;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.View;
-import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.view.WindowCompat;
 
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.journeyapps.barcodescanner.ScanContract;
 import com.journeyapps.barcodescanner.ScanOptions;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import retrofit2.Call;
 import retrofit2.Callback;
@@ -28,34 +43,48 @@ import retrofit2.Response;
 import vn.quankhu.baove.app.R;
 import vn.quankhu.baove.app.api.ApiClient;
 import vn.quankhu.baove.app.api.dto.CoverageDto;
+import vn.quankhu.baove.app.api.dto.CoverageSummaryDto;
 import vn.quankhu.baove.app.api.dto.FieldCheckDto;
 import vn.quankhu.baove.app.api.dto.FieldCheckRequestDto;
 import vn.quankhu.baove.app.api.dto.RegistrationListItemDto;
 import vn.quankhu.baove.app.util.Prefs;
+import vn.quankhu.baove.app.util.QrPayload;
 
 /**
- * Màn rà soát của cán bộ: duyệt đăng ký + kiểm tra tận nơi bằng QR.
+ * Màn "Rà soát cài đặt" của cán bộ: ai chưa cài / chờ duyệt / không chạy,
+ * nhắc cài đặt qua SMS và kiểm tra tại chỗ bằng QR.
  * Mọi lần quét/nhập mã đều được ghi nhận xuống server (S-05b),
  * mất mạng thì xếp hàng đợi và tự gửi lại.
  */
 public class OfficerReviewActivity extends AppCompatActivity {
 
     private static final String PREF_FC_QUEUE = "field_checks_pending";
+    /** Nhiều app tin nhắn giới hạn số người nhận một lần. */
+    private static final int SMS_BATCH = 20;
+    private static final ZoneId ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
-    private TextView tvReviewSummary;
-    private TextView tvQrResultTitle;
-    private TextView tvQrResultDetail;
-    private TextView tvEmptyList;
-    private TextView tvFieldCheckStatus;   // có thể null nếu layout cũ chưa có
-    private ProgressBar pbInstallRate;
+    private enum Tab { NOT_INSTALLED, PENDING, INACTIVE }
+
+    private TextView tvReviewSub, tvInstalled, tvInstallRate, tvEmptyList;
+    private TextView tabNotInstalled, tabPending, tabInactive;
+    private TextView tvQrResultTitle, tvQrResultDetail;
+    private ImageView ivQrResult;
+    private View llInstallRate;
+    private LinearProgressIndicator pbInstallRate;
     private ProgressBar progress;
-    private View cardQrResult;
+    private MaterialCardView cardQrResult;
     private LinearLayout llListContainer;
-    private EditText etManualCode;
-    private View tabPending, tabMismatch, tabApproved;
-    private Button btnScanQr, btnCheckManual;
+    private MaterialButton btnRemind;
 
-    private String currentStatus = "PENDING";
+    private Tab currentTab = Tab.NOT_INSTALLED;
+    // null = chưa tải được, khác với danh sách rỗng
+    private List<CoverageDto.CoverageItem> notInstalled;
+    private List<CoverageDto.CoverageItem> inactive;
+    private List<RegistrationListItemDto> pending;
+    private List<RegistrationListItemDto> mismatch;
+    private int loading = 0;
+    private int remindFrom = 0;
+
     private ActivityResultLauncher<ScanOptions> qrLauncher;
 
     // ==================================================================
@@ -65,76 +94,54 @@ public class OfficerReviewActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_officer_review);
+        // Nền sáng nên giờ/pin trên thanh trạng thái phải là chữ đậm
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
+                .setAppearanceLightStatusBars(true);
 
-        tvReviewSummary = findViewById(R.id.tvReviewSummary);
+        tvReviewSub = findViewById(R.id.tvReviewSub);
+        llInstallRate = findViewById(R.id.llInstallRate);
+        tvInstalled = findViewById(R.id.tvInstalled);
+        tvInstallRate = findViewById(R.id.tvInstallRate);
+        pbInstallRate = findViewById(R.id.pbInstallRate);
+        tabNotInstalled = findViewById(R.id.tabNotInstalled);
+        tabPending = findViewById(R.id.tabPending);
+        tabInactive = findViewById(R.id.tabInactive);
+        progress = findViewById(R.id.progress);
+        llListContainer = findViewById(R.id.llListContainer);
+        tvEmptyList = findViewById(R.id.tvEmptyList);
+        cardQrResult = findViewById(R.id.cardQrResult);
+        ivQrResult = findViewById(R.id.ivQrResult);
         tvQrResultTitle = findViewById(R.id.tvQrResultTitle);
         tvQrResultDetail = findViewById(R.id.tvQrResultDetail);
-        tvEmptyList = findViewById(R.id.tvEmptyList);
-        pbInstallRate = findViewById(R.id.pbInstallRate);
-        progress = findViewById(R.id.progress);
-        cardQrResult = findViewById(R.id.cardQrResult);
-        llListContainer = findViewById(R.id.llListContainer);
-        etManualCode = findViewById(R.id.etManualCode);
-        tabPending = findViewById(R.id.tabPending);
-        tabMismatch = findViewById(R.id.tabMismatch);
-        tabApproved = findViewById(R.id.tabApproved);
+        btnRemind = findViewById(R.id.btnRemind);
 
-        // View tùy chọn (layout cũ chưa có vẫn chạy bình thường)
-        int fcStatusId = getResources().getIdentifier(
-                "tvFieldCheckStatus", "id", getPackageName());
-        if (fcStatusId != 0) tvFieldCheckStatus = findViewById(fcStatusId);
-        btnScanQr = findViewById(R.id.btnScanQr);
-        btnCheckManual = findViewById(R.id.btnCheckManual);
-
-        // ----- Quét QR -----
         qrLauncher = registerForActivityResult(new ScanContract(), result -> {
-            if (result.getContents() == null) {
-                Toast.makeText(this, "Đã hủy quét", Toast.LENGTH_SHORT).show();
+            if (result.getContents() == null) return; // người dùng tự hủy quét
+            QrPayload qr = QrPayload.parse(result.getContents());
+            if (qr == null) {
+                showQrCard(false, "QR không hợp lệ", "Không đọc được mã máy từ mã QR này.");
                 return;
             }
-            String[] parsed = parseQr(result.getContents());
-            if (parsed == null || parsed[0].isEmpty()) {
-                showQrCard(false, "QR không hợp lệ",
-                        "Không đọc được mã máy từ mã QR này.");
-                sendFieldCheck(result.getContents(), null, "MISMATCH",
-                        "QR không đúng định dạng");
-                return;
-            }
-            verifyMachineCode(parsed[0], parsed[1]);
+            sendFieldCheck(qr.machineCode, qr.signature, "Quét QR tận nơi");
         });
 
-        if (btnScanQr != null) {
-            btnScanQr.setOnClickListener(v -> {
-                ScanOptions opts = new ScanOptions();
-                opts.setPrompt("Quét mã QR trên máy quân nhân");
-                opts.setBeepEnabled(false);
-                qrLauncher.launch(opts);
-            });
-        }
+        findViewById(R.id.cardScanQr).setOnClickListener(v -> {
+            ScanOptions opts = new ScanOptions();
+            opts.setDesiredBarcodeFormats(ScanOptions.QR_CODE);
+            opts.setPrompt("Quét mã QR trên máy quân nhân");
+            opts.setBeepEnabled(false);
+            opts.setOrientationLocked(false);
+            qrLauncher.launch(opts);
+        });
+        findViewById(R.id.tvManualCode).setOnClickListener(v -> askManualCode());
 
-        // ----- Nhập mã tay -----
-        if (btnCheckManual != null) {
-            btnCheckManual.setOnClickListener(v -> {
-                String code = etManualCode == null || etManualCode.getText() == null
-                        ? "" : etManualCode.getText().toString().trim();
-                if (code.isEmpty()) {
-                    Toast.makeText(this, "Nhập mã máy trước", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                verifyMachineCode(code, null);
-            });
-        }
+        tabNotInstalled.setOnClickListener(v -> switchTab(Tab.NOT_INSTALLED));
+        tabPending.setOnClickListener(v -> switchTab(Tab.PENDING));
+        tabInactive.setOnClickListener(v -> switchTab(Tab.INACTIVE));
+        btnRemind.setOnClickListener(v -> confirmRemind());
 
-        // ----- Tab danh sách -----
-        if (tabPending != null)
-            tabPending.setOnClickListener(v -> switchTab("PENDING"));
-        if (tabMismatch != null)
-            tabMismatch.setOnClickListener(v -> switchTab("ROSTER_MISMATCH"));
-        if (tabApproved != null)
-            tabApproved.setOnClickListener(v -> switchTab("APPROVED"));
-
-        loadSummary();
-        loadRegistrations();
+        render();
+        loadAll();
     }
 
     @Override
@@ -144,128 +151,194 @@ public class OfficerReviewActivity extends AppCompatActivity {
     }
 
     // ==================================================================
-    // TÓM TẮT + DANH SÁCH DUYỆT
+    // TẢI SỐ LIỆU
     // ==================================================================
-    private void switchTab(String status) {
-        currentStatus = status;
-        loadRegistrations();
-    }
+    private interface OnData<T> { void set(T body); }
 
-    private void loadSummary() {
-        String jwt = Prefs.getJwt(this);
-        if (jwt == null) return;
-
-        ApiClient.get(this).coverage("Bearer " + jwt).enqueue(new Callback<CoverageDto>() {
+    private <T> void load(Call<T> call, OnData<T> onData) {
+        loading++;
+        progress.setVisibility(View.VISIBLE);
+        call.enqueue(new Callback<T>() {
             @Override
-            public void onResponse(Call<CoverageDto> call, Response<CoverageDto> res) {
-                if (!res.isSuccessful() || res.body() == null) return;
-                CoverageDto c = res.body();
-                int notInstalled = c.notInstalled == null ? 0 : c.notInstalled.size();
-                int pending = c.pendingApproval == null ? 0 : c.pendingApproval.size();
-                int inactive = c.inactiveLastFrame == null ? 0 : c.inactiveLastFrame.size();
-
-                // Tỷ lệ phủ = đã đăng ký / tổng quân số rà soát được
-                ApiClient.get(OfficerReviewActivity.this)
-                        .getRegistrations("Bearer " + jwt, "APPROVED")
-                        .enqueue(new Callback<List<RegistrationListItemDto>>() {
-                            @Override
-                            public void onResponse(Call<List<RegistrationListItemDto>> call2,
-                                                   Response<List<RegistrationListItemDto>> res2) {
-                                int approved = (res2.isSuccessful() && res2.body() != null)
-                                        ? res2.body().size() : 0;
-                                int total = approved + pending + inactive + notInstalled;
-                                int rate = total == 0 ? 100
-                                        : Math.round(100f * (total - notInstalled) / total);
-                                runOnUiThread(() -> {
-                                    if (tvReviewSummary != null) {
-                                        tvReviewSummary.setText(getString(
-                                                R.string.review_summary_fmt,
-                                                pending, notInstalled, inactive));
-                                    }
-                                    if (pbInstallRate != null) pbInstallRate.setProgress(rate);
-                                });
-                            }
-
-                            @Override
-                            public void onFailure(Call<List<RegistrationListItemDto>> call2, Throwable t) {
-                                // giữ nguyên giao diện, không chặn người dùng
-                            }
-                        });
+            public void onResponse(Call<T> c, Response<T> res) {
+                if (isFinishing() || isDestroyed()) return;
+                if (res.code() == 401) {
+                    goToLogin();
+                    return;
+                }
+                onData.set(res.isSuccessful() ? res.body() : null);
+                done();
             }
 
             @Override
-            public void onFailure(Call<CoverageDto> call, Throwable t) {
-                runOnUiThread(() -> {
-                    if (tvReviewSummary != null)
-                        tvReviewSummary.setText("Không tải được số liệu rà soát");
-                });
+            public void onFailure(Call<T> c, Throwable t) {
+                if (isFinishing() || isDestroyed()) return;
+                onData.set(null);
+                done();
+            }
+
+            private void done() {
+                if (--loading == 0) progress.setVisibility(View.GONE);
+                render();
             }
         });
     }
 
-    private void loadRegistrations() {
+    private void loadAll() {
         String jwt = Prefs.getJwt(this);
-        if (jwt == null) return;
-        progress.setVisibility(View.VISIBLE);
-
-        ApiClient.get(this).getRegistrations("Bearer " + jwt, currentStatus)
-                .enqueue(new Callback<List<RegistrationListItemDto>>() {
-                    @Override
-                    public void onResponse(Call<List<RegistrationListItemDto>> call,
-                                           Response<List<RegistrationListItemDto>> res) {
-                        progress.setVisibility(View.GONE);
-                        if (res.code() == 401) {
-                            Prefs.setJwt(OfficerReviewActivity.this, null);
-                            startActivity(new Intent(OfficerReviewActivity.this,
-                                    OfficerLoginActivity.class));
-                            finish();
-                            return;
-                        }
-                        final List<RegistrationListItemDto> items =
-                                (res.isSuccessful() && res.body() != null) ? res.body() : List.of();
-                        runOnUiThread(() -> renderList(items));
-                    }
-
-                    @Override
-                    public void onFailure(Call<List<RegistrationListItemDto>> call, Throwable t) {
-                        runOnUiThread(() -> {
-                            progress.setVisibility(View.GONE);
-                            renderList(List.of());
-                        });
-                    }
-                });
+        if (jwt == null) {
+            goToLogin();
+            return;
+        }
+        String auth = "Bearer " + jwt;
+        load(ApiClient.get(this).coverageSummary(auth), this::renderSummary);
+        load(ApiClient.get(this).coverage(auth), c -> {
+            notInstalled = c == null ? null : c.notInstalled;
+            inactive = c == null ? null : c.inactiveLastFrame;
+            remindFrom = 0;
+        });
+        load(ApiClient.get(this).getRegistrations(auth, "PENDING"), l -> pending = l);
+        load(ApiClient.get(this).getRegistrations(auth, "ROSTER_MISMATCH"), l -> mismatch = l);
     }
 
-    private void renderList(List<RegistrationListItemDto> items) {
-        if (llListContainer == null) return;
-        llListContainer.removeAllViews();
+    private void goToLogin() {
+        Prefs.setJwt(this, null);
+        startActivity(new Intent(this, OfficerLoginActivity.class));
+        finish();
+    }
 
-        if (tvEmptyList != null)
-            tvEmptyList.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
-
-        boolean canApprove = !"APPROVED".equals(currentStatus);
-        for (RegistrationListItemDto r : items) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(8, 12, 8, 12);
-
-            TextView tv = new TextView(this);
-            tv.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            tv.setText(getString(R.string.review_row_fmt,
-                    r.soldierName == null ? "Không rõ" : r.soldierName,
-                    r.serviceNumber == null ? "" : r.serviceNumber,
-                    r.unitName == null ? "" : r.unitName));
-            row.addView(tv);
-
-            if (canApprove) {
-                Button b = new Button(this);
-                b.setText(R.string.approve);
-                b.setOnClickListener(v -> approve(r.id));
-                row.addView(b);
-            }
-            llListContainer.addView(row);
+    // ==================================================================
+    // HIỂN THỊ
+    // ==================================================================
+    private void renderSummary(CoverageSummaryDto s) {
+        int vis = s == null || s.total == 0 ? View.GONE : View.VISIBLE;
+        llInstallRate.setVisibility(vis);
+        pbInstallRate.setVisibility(vis);
+        if (s == null) {
+            tvReviewSub.setText("Không tải được số liệu quân số");
+            return;
         }
+
+        StringBuilder sub = new StringBuilder();
+        if (s.unitName != null) sub.append(s.unitName).append(" · ");
+        sub.append("Quân số ").append(s.total).append(" · ");
+        String date = formatDate(s.rosterImportedAt, "dd/MM");
+        sub.append(date == null ? "Chưa nhập file quân số" : "Đối chiếu file quân số " + date);
+        tvReviewSub.setText(sub);
+
+        if (s.total > 0) {
+            int rate = Math.round(100f * s.approved / s.total);
+            tvInstalled.setText("Đã cài và được duyệt " + s.approved + " / " + s.total);
+            tvInstallRate.setText(rate + "%");
+            pbInstallRate.setProgressCompat(rate, false);
+        }
+    }
+
+    private void switchTab(Tab tab) {
+        currentTab = tab;
+        render();
+    }
+
+    private void render() {
+        List<RegistrationListItemDto> waiting = null;
+        if (pending != null && mismatch != null) {
+            waiting = new ArrayList<>(pending);
+            waiting.addAll(mismatch);
+        }
+
+        styleTab(tabNotInstalled, "Chưa cài", notInstalled, Tab.NOT_INSTALLED);
+        styleTab(tabPending, "Chờ duyệt", waiting, Tab.PENDING);
+        styleTab(tabInactive, "Không chạy", inactive, Tab.INACTIVE);
+
+        llListContainer.removeAllViews();
+        List<?> shown;
+        String emptyText;
+        switch (currentTab) {
+            case PENDING:
+                shown = waiting;
+                emptyText = "Không có hồ sơ chờ duyệt";
+                if (waiting != null) for (RegistrationListItemDto r : waiting) addPending(r);
+                break;
+            case INACTIVE:
+                shown = inactive;
+                emptyText = "Mọi máy đều đang hoạt động";
+                if (inactive != null) for (CoverageDto.CoverageItem i : inactive) {
+                    String seen = formatDate(i.last_seen_at, "HH:mm dd/MM");
+                    addRow(i.full_name, i.unit_name,
+                            seen == null ? "chưa từng kết nối" : "kết nối cuối " + seen,
+                            "Không chạy", R.drawable.bg_badge_amber, R.color.amber_700);
+                }
+                break;
+            default:
+                shown = notInstalled;
+                emptyText = "Cả đơn vị đã cài app";
+                if (notInstalled != null) for (CoverageDto.CoverageItem i : notInstalled) {
+                    addRow(i.full_name, i.unit_name,
+                            Boolean.TRUE.equals(i.in_roster) ? "có trong quân số" : i.service_number,
+                            "Chưa cài", R.drawable.bg_badge_red, R.color.red_800);
+                }
+        }
+
+        boolean empty = shown == null || shown.isEmpty();
+        tvEmptyList.setVisibility(empty ? View.VISIBLE : View.GONE);
+        if (empty) {
+            tvEmptyList.setText(shown != null ? emptyText
+                    : loading > 0 ? "Đang tải…" : "Không tải được danh sách. Chạm để thử lại.");
+            tvEmptyList.setOnClickListener(shown == null && loading == 0 ? v -> loadAll() : null);
+        }
+
+        int remind = notInstalled == null ? 0 : notInstalled.size();
+        btnRemind.setVisibility(currentTab == Tab.NOT_INSTALLED && remind > 0 ? View.VISIBLE : View.GONE);
+        btnRemind.setText(remindFrom > 0
+                ? "Gửi nhắc nhóm tiếp theo"
+                : "Gửi nhắc cài đặt cho " + remind + " người");
+    }
+
+    private void styleTab(TextView tv, String label, List<?> data, Tab tab) {
+        boolean on = tab == currentTab;
+        tv.setText(data == null ? label : label + " (" + data.size() + ")");
+        tv.setSelected(on);
+        if (on) tv.setBackgroundResource(R.drawable.bg_segment_selected);
+        else tv.setBackground(null);
+        tv.setTextColor(ContextCompat.getColor(this, on ? R.color.text_primary : R.color.text_secondary));
+        tv.setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+    }
+
+    private View addRow(String name, String unit, String note, String badge, int badgeBg, int badgeColor) {
+        if (llListContainer.getChildCount() > 0) {
+            View line = new View(this);
+            line.setBackgroundColor(ContextCompat.getColor(this, R.color.border_subtle));
+            llListContainer.addView(line, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    Math.max(1, Math.round(getResources().getDisplayMetrics().density))));
+        }
+        View row = getLayoutInflater().inflate(R.layout.item_review_person, llListContainer, false);
+        ((TextView) row.findViewById(R.id.tvName)).setText(name == null ? "Không rõ tên" : name);
+        ((TextView) row.findViewById(R.id.tvSub)).setText(join(unit, note));
+        TextView b = row.findViewById(R.id.tvBadge);
+        b.setText(badge);
+        b.setBackgroundResource(badgeBg);
+        b.setTextColor(ContextCompat.getColor(this, badgeColor));
+        llListContainer.addView(row);
+        return row;
+    }
+
+    private void addPending(RegistrationListItemDto r) {
+        boolean bad = !r.rosterMatch;
+        View row = addRow(r.soldierName, r.unitName, bad ? "KHÔNG khớp quân số" : "khớp quân số", "", 0, R.color.amber_700);
+        row.findViewById(R.id.tvBadge).setVisibility(View.GONE);
+        View approve = row.findViewById(R.id.btnApprove);
+        approve.setVisibility(View.VISIBLE);
+        approve.setContentDescription("Duyệt " + r.soldierName);
+        approve.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Duyệt " + r.soldierName + "?")
+                .setMessage("Số hiệu: " + r.serviceNumber
+                        + "\nĐơn vị: " + r.unitName
+                        + "\nMáy: " + r.deviceModel
+                        + (bad ? "\n\nThông tin KHÔNG khớp quân số. Chỉ duyệt khi đã xác minh đúng người." : ""))
+                .setPositiveButton("Duyệt", (d, w) -> approve(r.id))
+                .setNegativeButton("Hủy", null)
+                .show());
     }
 
     private void approve(Long regId) {
@@ -276,161 +349,198 @@ public class OfficerReviewActivity extends AppCompatActivity {
                     @Override
                     public void onResponse(Call<RegistrationListItemDto> call,
                                            Response<RegistrationListItemDto> res) {
-                        runOnUiThread(() -> {
-                            if (res.isSuccessful()) {
-                                Toast.makeText(OfficerReviewActivity.this,
-                                        "Đã duyệt", Toast.LENGTH_SHORT).show();
-                                loadRegistrations();
-                                loadSummary();
-                            } else {
-                                Toast.makeText(OfficerReviewActivity.this,
-                                        "Lỗi: HTTP " + res.code(), Toast.LENGTH_SHORT).show();
-                            }
-                        });
+                        if (isFinishing() || isDestroyed()) return;
+                        toast(res.isSuccessful() ? "Đã duyệt" : "Không duyệt được (HTTP " + res.code() + ")");
+                        loadAll();
                     }
 
                     @Override
                     public void onFailure(Call<RegistrationListItemDto> call, Throwable t) {
-                        runOnUiThread(() -> Toast.makeText(OfficerReviewActivity.this,
-                                "Lỗi mạng: " + t.getMessage(), Toast.LENGTH_SHORT).show());
+                        toast("Mất mạng, chưa duyệt được");
                     }
                 });
     }
 
     // ==================================================================
-    // KIỂM TRA QR / MÃ TAY + GHI NHẬN S-05b
+    // NHẮC CÀI ĐẶT
     // ==================================================================
 
-    /** Chấp nhận QR dạng JSON {"machineCode","qrSignature"} hoặc "MACHINE|SIGNATURE". */
-    private String[] parseQr(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return null;
-        String s = raw.trim();
-        try {
-            JSONObject o = new JSONObject(s);
-            String mc = o.optString("machineCode", "");
-            String sig = o.optString("qrSignature", "");
-            if (!mc.isEmpty()) return new String[]{mc, sig.isEmpty() ? null : sig};
-        } catch (Exception ignored) {
-            // không phải JSON
+    /**
+     * Người chưa cài thì chưa có app để nhận thông báo, nên nhắc bằng SMS.
+     * App chỉ soạn sẵn tin; cán bộ xem lại và tự bấm gửi trong app tin nhắn.
+     */
+    private void confirmRemind() {
+        if (notInstalled == null) return;
+        List<String> phones = new ArrayList<>();
+        List<String> noPhone = new ArrayList<>();
+        for (CoverageDto.CoverageItem i : notInstalled) {
+            String p = i.phone == null ? "" : i.phone.replaceAll("[^0-9+]", "");
+            if (p.length() >= 9) phones.add(p);
+            else noPhone.add(i.full_name);
         }
-        if (s.contains("|")) {
-            String[] parts = s.split("\\|", 2);
-            if (!parts[0].trim().isEmpty()) {
-                return new String[]{parts[0].trim(),
-                        parts[1].trim().isEmpty() ? null : parts[1].trim()};
+        if (remindFrom >= phones.size()) remindFrom = 0;
+        int to = Math.min(remindFrom + SMS_BATCH, phones.size());
+
+        StringBuilder msg = new StringBuilder();
+        if (phones.isEmpty()) {
+            msg.append("Không ai trong danh sách có số điện thoại trong file quân số.");
+        } else {
+            msg.append("Mở ứng dụng tin nhắn với nội dung soạn sẵn cho ")
+                    .append(to - remindFrom).append(" người");
+            if (phones.size() > SMS_BATCH) {
+                msg.append(" (từ ").append(remindFrom + 1).append(" đến ").append(to)
+                        .append(" trên ").append(phones.size()).append(")");
             }
+            msg.append(". Bạn xem lại rồi bấm gửi.");
         }
-        return new String[]{s, null};
-    }
-
-    private void verifyMachineCode(final String code, final String sig) {
-        progress.setVisibility(View.VISIBLE);
-        final String source = (sig == null) ? "Nhập mã thủ công" : "Quét QR tận nơi";
-
-        ApiClient.get(this).status(code).enqueue(new Callback<vn.quankhu.baove.app.api.dto.RegisterResponse>() {
-            @Override
-            public void onResponse(Call<vn.quankhu.baove.app.api.dto.RegisterResponse> call,
-                                   Response<vn.quankhu.baove.app.api.dto.RegisterResponse> res) {
-                runOnUiThread(() -> {
-                    progress.setVisibility(View.GONE);
-                    if (cardQrResult != null) cardQrResult.setVisibility(View.VISIBLE);
-
-                    if (res.isSuccessful() && res.body() != null) {
-                        vn.quankhu.baove.app.api.dto.RegisterResponse b = res.body();
-                        showQrCard(true, "Hợp lệ: " + b.machineCode,
-                                "Trạng thái: " + b.status
-                                        + (b.rosterMatch ? " · khớp quân số" : " · KHÔNG khớp quân số"));
-                        sendFieldCheck(code, sig, "OK",
-                                source + ". Trạng thái hồ sơ: " + b.status);
-
-                    } else if (res.code() == 404) {
-                        showQrCard(false, "Không tìm thấy thiết bị",
-                                "Mã máy chưa đăng ký trên hệ thống.");
-                        sendFieldCheck(code, sig, "MISMATCH",
-                                source + ". Mã máy không tồn tại trên server");
-
-                    } else {
-                        showQrCard(false, "Lỗi kiểm tra",
-                                "Server trả về HTTP " + res.code());
-                        sendFieldCheck(code, sig, "MISMATCH",
-                                source + ". Server lỗi HTTP " + res.code());
-                    }
-                });
-            }
-
-            @Override
-            public void onFailure(Call<vn.quankhu.baove.app.api.dto.RegisterResponse> call, Throwable t) {
-                runOnUiThread(() -> {
-                    progress.setVisibility(View.GONE);
-                    if (cardQrResult != null) cardQrResult.setVisibility(View.VISIBLE);
-                    showQrCard(false, "Mất kết nối",
-                            "Không kiểm tra được trạng thái thiết bị.");
-                    sendFieldCheck(code, sig, "OFFLINE",
-                            source + ". Không kết nối được server khi kiểm tra");
-                });
-            }
-        });
-    }
-
-    private void showQrCard(boolean ok, String title, String detail) {
-        if (tvQrResultTitle != null) tvQrResultTitle.setText(title);
-        if (tvQrResultDetail != null) tvQrResultDetail.setText(detail);
-        if (cardQrResult != null) cardQrResult.setVisibility(View.VISIBLE);
-    }
-
-    private void setFieldCheckStatus(String text) {
-        if (tvFieldCheckStatus != null) {
-            runOnUiThread(() -> tvFieldCheckStatus.setText(text));
+        if (!noPhone.isEmpty()) {
+            msg.append("\n\nChưa có số điện thoại, cần nhắc trực tiếp:\n• ")
+                    .append(String.join("\n• ", noPhone));
         }
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("Nhắc cài đặt")
+                .setMessage(msg)
+                .setNegativeButton("Đóng", null);
+        if (!phones.isEmpty()) {
+            final int from = remindFrom;
+            b.setPositiveButton("Mở tin nhắn", (d, w) -> {
+                Intent sms = new Intent(Intent.ACTION_SENDTO,
+                        Uri.parse("smsto:" + String.join(";", phones.subList(from, to))));
+                sms.putExtra("sms_body", "Đồng chí chưa cài ứng dụng Bảo vệ quân nhân. "
+                        + "Đề nghị cài đặt và đăng ký trước 00:00 thứ Bảy, có vướng mắc báo cán bộ đại đội.");
+                try {
+                    startActivity(sms);
+                    remindFrom = to < phones.size() ? to : 0;
+                    render();
+                } catch (ActivityNotFoundException e) {
+                    toast("Máy này không có ứng dụng tin nhắn");
+                }
+            });
+        }
+        b.show();
     }
 
     // ==================================================================
-    // GỬI GHI NHẬN + HÀNG ĐỢI OFFLINE
+    // KIỂM TRA TẠI CHỖ + GHI NHẬN S-05b
     // ==================================================================
-    private void sendFieldCheck(String machineCode, String qrSignature,
-                                String result, String note) {
-        final FieldCheckRequestDto body =
-                new FieldCheckRequestDto(machineCode, qrSignature, result, note);
+    private void askManualCode() {
+        EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        et.setHint("Mã máy in dưới mã QR");
+        new AlertDialog.Builder(this)
+                .setTitle("Nhập mã máy")
+                .setView(et)
+                .setPositiveButton("Kiểm tra", (d, w) -> {
+                    String code = et.getText().toString().trim();
+                    if (!code.isEmpty()) sendFieldCheck(code, null, "Nhập mã thủ công");
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
 
+    /** Server vừa kết luận vừa lưu lần kiểm tra, app chỉ hiển thị lại kết quả đó. */
+    private void sendFieldCheck(String machineCode, String signature, String note) {
         String jwt = Prefs.getJwt(this);
         if (jwt == null) {
-            queuePendingFieldCheck(body);
-            setFieldCheckStatus("Ghi nhận chờ gửi (chưa đăng nhập)");
+            goToLogin();
             return;
         }
-
-        ApiClient.get(this).recordFieldCheck("Bearer " + jwt, body)
+        progress.setVisibility(View.VISIBLE);
+        ApiClient.get(this).recordFieldCheck("Bearer " + jwt,
+                        new FieldCheckRequestDto(machineCode, signature, null, note))
                 .enqueue(new Callback<FieldCheckDto>() {
                     @Override
                     public void onResponse(Call<FieldCheckDto> call, Response<FieldCheckDto> res) {
-                        if (res.isSuccessful()) {
-                            setFieldCheckStatus("Đã gửi ghi nhận kiểm tra lên hệ thống");
-                            Toast.makeText(OfficerReviewActivity.this,
-                                    "Đã ghi nhận kiểm tra: " + result, Toast.LENGTH_SHORT).show();
-                            flushPendingFieldChecks();
+                        if (isFinishing() || isDestroyed()) return;
+                        progress.setVisibility(View.GONE);
+                        if (res.isSuccessful() && res.body() != null) {
+                            showFieldCheck(res.body());
                         } else if (res.code() == 401) {
-                            Prefs.setJwt(OfficerReviewActivity.this, null);
-                            queuePendingFieldCheck(body);
-                            setFieldCheckStatus("Ghi nhận chờ gửi (phiên hết hạn)");
-                            startActivity(new Intent(OfficerReviewActivity.this,
-                                    OfficerLoginActivity.class));
-                            finish();
+                            goToLogin();
+                        } else if (res.code() == 404) {
+                            showQrCard(false, "Không tìm thấy thiết bị", "Mã máy chưa đăng ký trên hệ thống.");
+                        } else if (res.code() == 403) {
+                            showQrCard(false, "Máy không thuộc đơn vị", "Bạn không quản lý quân nhân này.");
                         } else {
-                            queuePendingFieldCheck(body);
-                            setFieldCheckStatus("Ghi nhận chờ gửi (HTTP " + res.code() + ")");
+                            showQrCard(false, "Lỗi kiểm tra", "Máy chủ trả về HTTP " + res.code());
                         }
                     }
 
                     @Override
                     public void onFailure(Call<FieldCheckDto> call, Throwable t) {
-                        queuePendingFieldCheck(body);
-                        setFieldCheckStatus("Ghi nhận chờ gửi (mất mạng, sẽ tự gửi lại)");
-                        Toast.makeText(OfficerReviewActivity.this,
-                                "Mất kết nối: ghi nhận được lưu tạm", Toast.LENGTH_SHORT).show();
+                        queuePendingFieldCheck(new FieldCheckRequestDto(machineCode, signature, "OFFLINE",
+                                note + ". Không kết nối được server khi kiểm tra"));
+                        if (isFinishing() || isDestroyed()) return;
+                        progress.setVisibility(View.GONE);
+                        showQrCard(false, "Mất kết nối",
+                                "Chưa xác minh được. Lần kiểm tra đã lưu tạm và sẽ tự gửi khi có mạng.");
                     }
                 });
     }
 
+    private void showFieldCheck(FieldCheckDto r) {
+        String who = (r.soldierName == null ? "Không rõ tên" : r.soldierName)
+                + String.format(Locale.US, " · DEV-%06d", r.deviceId);
+        boolean approved = "APPROVED".equals(r.registrationStatus);
+        boolean verified = "OK".equals(r.result);
+
+        String title;
+        if (verified) title = (approved ? "Khớp: " : "Chưa được duyệt: ") + who;
+        else if ("MANUAL".equals(r.result)) title = "Có trong hệ thống: " + who;
+        else title = "KHÔNG khớp: " + who;
+
+        String imei = r.imei == null || r.imei.length() < 4 ? null
+                : "IMEI đăng ký đuôi " + r.imei.substring(r.imei.length() - 4);
+        String detail = join(r.deviceModel, imei, r.protection);
+        if ("MANUAL".equals(r.result)) detail += "\nChưa xác thực bằng QR, hãy đối chiếu trực tiếp.";
+        else if (!verified) detail += "\nChữ ký QR sai. Yêu cầu mở app, đồng bộ lại rồi quét lần nữa.";
+        showQrCard(verified && approved, title, detail);
+    }
+
+    private void showQrCard(boolean ok, String title, String detail) {
+        int fg = ContextCompat.getColor(this, ok ? R.color.olive_700 : R.color.red_800);
+        cardQrResult.setCardBackgroundColor(ContextCompat.getColor(this, ok ? R.color.olive_100 : R.color.red_100));
+        ivQrResult.setImageResource(ok ? R.drawable.ic_check_circle : R.drawable.ic_error_circle);
+        ivQrResult.setImageTintList(ColorStateList.valueOf(fg));
+        tvQrResultTitle.setTextColor(fg);
+        tvQrResultDetail.setTextColor(fg);
+        tvQrResultTitle.setText(title);
+        tvQrResultDetail.setText(detail);
+        cardQrResult.setVisibility(View.VISIBLE);
+    }
+
+    // ==================================================================
+    // TIỆN ÍCH
+    // ==================================================================
+    private void toast(String s) {
+        Toast.makeText(getApplicationContext(), s, Toast.LENGTH_SHORT).show();
+    }
+
+    private static String join(String... parts) {
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            if (p == null || p.trim().isEmpty()) continue;
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(p.trim());
+        }
+        return sb.toString();
+    }
+
+    private static String formatDate(String iso, String pattern) {
+        if (iso == null) return null;
+        try {
+            // Jackson trả java.sql.Timestamp dạng +00:00, Instant dạng Z
+            Instant t = java.time.OffsetDateTime.parse(iso).toInstant();
+            return DateTimeFormatter.ofPattern(pattern).withZone(ZONE).format(t);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ==================================================================
+    // HÀNG ĐỢI OFFLINE
+    // ==================================================================
     private SharedPreferences fcPrefs() {
         return getSharedPreferences(PREF_FC_QUEUE, MODE_PRIVATE);
     }
@@ -470,14 +580,16 @@ public class OfficerReviewActivity extends AppCompatActivity {
         FieldCheckRequestDto body = new FieldCheckRequestDto(
                 first.optString("machineCode", ""),
                 first.optString("qrSignature", ""),
-                first.optString("result", "OK"),
+                first.optString("result", null),
                 first.optString("note", ""));
 
         ApiClient.get(this).recordFieldCheck("Bearer " + jwt, body)
                 .enqueue(new Callback<FieldCheckDto>() {
                     @Override
                     public void onResponse(Call<FieldCheckDto> call, Response<FieldCheckDto> res) {
-                        if (res.isSuccessful()) {
+                        // 403/404: máy ngoài đơn vị hoặc không tồn tại, gửi lại cũng vô ích
+                        // nên bỏ khỏi hàng đợi để không chặn các ghi nhận phía sau.
+                        if (res.isSuccessful() || res.code() == 403 || res.code() == 404) {
                             JSONArray rest = new JSONArray();
                             for (int i = 1; i < arr.length(); i++) rest.put(arr.opt(i));
                             fcPrefs().edit().putString("queue", rest.toString()).apply();

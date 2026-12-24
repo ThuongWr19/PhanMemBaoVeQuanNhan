@@ -53,6 +53,8 @@ import vn.quankhu.baove.app.ui.RoleSelectionActivity;
 import vn.quankhu.baove.app.ui.WaitingApprovalActivity;
 import vn.quankhu.baove.app.util.AppMode;
 import vn.quankhu.baove.app.util.Prefs;
+import vn.quankhu.baove.app.util.QrPayload;
+import vn.quankhu.baove.app.util.UpdateChecker;
 import vn.quankhu.baove.app.vpn.LocalVpnService;
 import vn.quankhu.baove.app.worker.HeartbeatWorker;
 
@@ -145,10 +147,15 @@ public class MainActivity extends AppCompatActivity {
             requestAndStartVpn(forceTest);
         });
 
-        tvSoldierName.setOnLongClickListener(v -> {
-            showEditBaseUrlDialog();
-            return true;
-        });
+        // Chỉ bản thử nghiệm: đổi được máy chủ là cắt được toàn bộ báo cáo về cán bộ.
+        if (BuildConfig.DEBUG) {
+            tvSoldierName.setOnLongClickListener(v -> {
+                showEditBaseUrlDialog();
+                return true;
+            });
+        }
+
+        UpdateChecker.check(this);
 
         if (Prefs.getBlocklistVersion(this) == 0) {
             BlocklistSyncManager.sync(this, (ok, v, c, e) ->
@@ -358,7 +365,7 @@ public class MainActivity extends AppCompatActivity {
         String code = Prefs.getMachineCode(this);
         tvMachineCode.setText(code);
 
-        renderQr(code);
+        renderQr(QrPayload.encode(code, Prefs.getQrSignature(this)));
     }
 
     private void syncAllFromServer() {

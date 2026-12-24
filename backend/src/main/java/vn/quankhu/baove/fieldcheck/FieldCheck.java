@@ -17,7 +17,7 @@ public class FieldCheck {
     private Long officerId;
 
     @Column(nullable = false, length = 20)
-    private String result;   // OK | MISMATCH | OFFLINE
+    private String result;   // OK | MISMATCH | MANUAL (chỉ tra mã, không có chữ ký QR) | OFFLINE
 
     @Column(length = 500)
     private String note;

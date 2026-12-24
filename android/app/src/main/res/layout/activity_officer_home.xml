@@ -190,7 +190,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Xem danh sách chờ duyệt, không khớp quân số, đã duyệt và quét QR kiểm tra tại chỗ."
+                        android:text="Xem ai chưa cài, chờ duyệt, không chạy; gửi nhắc và quét QR kiểm tra tại chỗ."
                         android:textSize="13sp"
                         android:textColor="@color/text_secondary"
                         android:layout_marginBottom="10dp"/>

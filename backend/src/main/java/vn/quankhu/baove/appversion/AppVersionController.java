@@ -10,7 +10,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,8 +33,8 @@ public class AppVersionController {
 
     // Public: Tải file APK
     @GetMapping("/public/app-version/download/{filename}")
-    public ResponseEntity<Resource> download(@PathVariable String filename) throws Exception {
-        Path file = Paths.get("./apks").resolve(filename).normalize();
+    public ResponseEntity<Resource> download(@PathVariable("filename") String filename) throws Exception {
+        Path file = service.resolveApk(filename);
         Resource resource = new UrlResource(file.toUri());
         if (resource.exists() && resource.isReadable()) {
             return ResponseEntity.ok()

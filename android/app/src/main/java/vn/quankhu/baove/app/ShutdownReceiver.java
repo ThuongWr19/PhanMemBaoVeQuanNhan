@@ -39,7 +39,7 @@ public class ShutdownReceiver extends BroadcastReceiver {
 
                 EventQueue.enqueueSync(
                         context,
-                        "SHUTDOWN",
+                        "DEVICE_OFF",
                         "RECORD",
                         null,
                         null,

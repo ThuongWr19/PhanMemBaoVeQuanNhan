@@ -28,4 +28,13 @@ public class CoverageController {
         unitAccess.requireUnitAllowed(access, unitId);
         return service.getCoverage(unitId, access.allAccess(), access.allowedUnitIds());
     }
+
+    @GetMapping("/coverage/summary")
+    public CoverageSummary summary(@RequestParam(value = "unitId", required = false) Long unitId,
+                                   Authentication auth) {
+        Long officerId = Long.parseLong(auth.getName());
+        OfficerUnitAccessService.UnitAccess access = unitAccess.resolve(officerId);
+        unitAccess.requireUnitAllowed(access, unitId);
+        return service.getSummary(officerId, unitId, access.allAccess(), access.allowedUnitIds());
+    }
 }

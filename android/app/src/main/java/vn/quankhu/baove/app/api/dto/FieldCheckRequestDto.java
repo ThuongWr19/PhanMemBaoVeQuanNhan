@@ -3,7 +3,7 @@ package vn.quankhu.baove.app.api.dto;
 public class FieldCheckRequestDto {
     public String machineCode;
     public String qrSignature;
-    public String result;   // OK | MISMATCH | OFFLINE
+    public String result;   // null = để server kết luận | OFFLINE
     public String note;
 
     public FieldCheckRequestDto() {}

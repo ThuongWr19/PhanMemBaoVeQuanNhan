@@ -12,6 +12,7 @@
 
     <!-- Nền & Viền ấm -->
     <color name="bg_warm">#F5F5F0</color>
+    <color name="track_warm">#E2E2D9</color>
     <color name="border_subtle">#E2E4DD</color>
 
     <!-- Chữ -->

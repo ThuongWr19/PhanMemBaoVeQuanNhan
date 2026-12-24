@@ -22,12 +22,12 @@ public class FieldCheckController {
     }
 
     @GetMapping("/latest")
-    public FieldCheckDto latest(@RequestParam String machineCode) {
-        return service.latest(machineCode);
+    public FieldCheckDto latest(@RequestParam("machineCode") String machineCode, Authentication auth) {
+        return service.latest(Long.parseLong(auth.getName()), machineCode);
     }
 
     @GetMapping
-    public List<FieldCheckDto> history(@RequestParam String machineCode) {
-        return service.history(machineCode);
+    public List<FieldCheckDto> history(@RequestParam("machineCode") String machineCode, Authentication auth) {
+        return service.history(Long.parseLong(auth.getName()), machineCode);
     }
 }

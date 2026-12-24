@@ -10,4 +10,8 @@ public class FieldCheckDto {
     public String note;
     public String officerName;
     public String checkedAt;
+    public String deviceModel;
+    public String imei;
+    public String registrationStatus;
+    public String protection;
 }

@@ -1,18 +1,19 @@
 package vn.quankhu.baove.app.rule;
 
-import java.util.List;
+import java.util.Map;
 
 public final class BlocklistFilter {
     private BlocklistFilter() {}
 
-    public static boolean isBlocked(String domain, List<String> blocklist) {
-        if (domain == null || blocklist == null || blocklist.isEmpty()) return false;
+    /** @return tên miền trong danh sách chặn khớp với domain (chính nó hoặc tên miền cha), null nếu không bị chặn */
+    public static String findMatch(String domain, Map<String, String> blocklist) {
+        if (domain == null || blocklist == null || blocklist.isEmpty()) return null;
         String d = domain.toLowerCase();
-        for (String b : blocklist) {
-            if (b == null || b.isEmpty()) continue;
-            if (d.equals(b)) return true;
-            if (d.endsWith("." + b)) return true;
+        while (true) {
+            if (!d.isEmpty() && blocklist.containsKey(d)) return d;
+            int dot = d.indexOf('.');
+            if (dot < 0) return null;
+            d = d.substring(dot + 1);
         }
-        return false;
     }
 }

@@ -12,7 +12,9 @@ import retrofit2.http.Path;
 import retrofit2.http.Query;
 import vn.quankhu.baove.app.api.dto.AlertListItemDto;
 import vn.quankhu.baove.app.api.dto.BlocklistResponse;
+import vn.quankhu.baove.app.api.dto.AppVersionDto;
 import vn.quankhu.baove.app.api.dto.CoverageDto;
+import vn.quankhu.baove.app.api.dto.CoverageSummaryDto;
 import vn.quankhu.baove.app.api.dto.EventBatchRequest;
 import vn.quankhu.baove.app.api.dto.EventBatchResponse;
 import vn.quankhu.baove.app.api.dto.FieldCheckDto;
@@ -127,4 +129,11 @@ public interface ApiService {
     @GET("api/cb1/coverage")
     Call<CoverageDto> coverage(
             @Header("Authorization") String auth);
+
+    @GET("api/cb1/coverage/summary")
+    Call<CoverageSummaryDto> coverageSummary(
+            @Header("Authorization") String auth);
+
+    @GET("api/public/app-version/latest")
+    Call<AppVersionDto> latestAppVersion();
 }

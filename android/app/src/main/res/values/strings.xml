@@ -16,7 +16,9 @@
 
     <string name="status_no_register">Chưa đăng ký</string>
     <string name="status_blocklist_format">Blocklist: v%1$d — %2$d domain</string>
-    <string name="review_summary_fmt">Chờ duyệt: %1$d · Chưa cài: %2$d · Ngừng hoạt động: %3$d</string>
-    <string name="review_row_fmt">%1$s · %2$s · %3$s</string>
+    <string name="review_title">Rà soát cài đặt</string>
+    <string name="review_loading">Đang tải số liệu rà soát…</string>
+    <string name="review_scan_hint">Quét mã QR trong app để kiểm tra tại chỗ</string>
+    <string name="review_manual_code">Không quét được? Nhập mã máy</string>
     <string name="approve">Duyệt</string>
 </resources>

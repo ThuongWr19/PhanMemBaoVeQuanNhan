@@ -7,6 +7,9 @@ import androidx.annotation.NonNull;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
@@ -16,6 +19,8 @@ import vn.quankhu.baove.app.api.dto.HeartbeatRequest;
 import vn.quankhu.baove.app.api.dto.HeartbeatResponse;
 import vn.quankhu.baove.app.command.CommandHandler;
 import vn.quankhu.baove.app.data.EventQueue;
+import vn.quankhu.baove.app.schedule.ProtectionScheduler;
+import vn.quankhu.baove.app.schedule.WeekendClock;
 import vn.quankhu.baove.app.util.DeviceInfo;
 import vn.quankhu.baove.app.util.Prefs;
 
@@ -36,6 +41,16 @@ public class HeartbeatWorker extends Worker {
             return Result.success();
         }
 
+        // Lưới an toàn cho báo thức 00:00 thứ Bảy: cập nhật lịch rồi bật bảo vệ nếu đang trong khung
+        CountDownLatch synced = new CountDownLatch(1);
+        WeekendClock.sync(ctx, synced::countDown);
+        try {
+            synced.await(20, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        ProtectionScheduler.ensureRunning(ctx);
+
         // Thử đẩy events tồn trước
         EventQueue.flush(ctx);
 
@@ -43,7 +58,7 @@ public class HeartbeatWorker extends Worker {
                 machineCode, qrSig,
                 DeviceInfo.battery(ctx),
                 DeviceInfo.network(ctx),
-                "1.0.0",
+                vn.quankhu.baove.app.BuildConfig.VERSION_NAME,
                 Prefs.getBlocklistVersion(ctx),
                 Prefs.isVpnRunning(ctx) ? "ON" : "OFF",
                 AdminManager.isActive(ctx) ? "ON" : "OFF"

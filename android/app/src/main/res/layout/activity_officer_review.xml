@@ -1,196 +1,111 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@color/bg_warm">
-
-    <com.google.android.material.appbar.MaterialToolbar
-        android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:background="@color/olive_950"
-        app:title="Rà soát cài đặt (Cán bộ)"
-        app:titleTextColor="@color/white"
-        app:navigationIcon="@android:drawable/ic_menu_revert"
-        app:navigationIconTint="@color/white"/>
+    android:background="@color/bg_warm"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
 
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:paddingHorizontal="20dp"
+            android:paddingTop="20dp"
+            android:paddingBottom="16dp">
 
-            <!-- Tổng quan tiến độ -->
-            <com.google.android.material.card.MaterialCardView
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardCornerRadius="12dp"
-                app:strokeColor="@color/border_subtle"
-                app:strokeWidth="1dp"
-                app:cardBackgroundColor="@color/white">
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="14dp">
-                    <TextView
-                        android:id="@+id/tvReviewSummary"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Đang tải danh sách đơn vị..."
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary"/>
-                    <ProgressBar
-                        android:id="@+id/pbInstallRate"
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="8dp"
-                        android:layout_marginTop="8dp"
-                        android:max="100"
-                        android:progress="0"
-                        android:progressTint="@color/olive_700"/>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
+                android:accessibilityHeading="true"
+                android:text="@string/review_title"
+                android:textColor="@color/text_primary"
+                android:textSize="22sp"
+                android:textStyle="bold"
+                tools:targetApi="28" />
 
-            <com.google.android.material.card.MaterialCardView
+            <TextView
+                android:id="@+id/tvReviewSub"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_margin="12dp"
-                app:cardCornerRadius="12dp"
-                app:cardBackgroundColor="@color/olive_950">
+                android:layout_marginTop="2dp"
+                android:text="@string/review_loading"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp"
+                tools:text="Đại đội 2 · Quân số 32 · Đối chiếu file quân số 28/11" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+            <LinearLayout
+                android:id="@+id/llInstallRate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:id="@+id/tvInstalled"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
+                    android:layout_weight="1"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    tools:text="Đã cài và được duyệt 28 / 32" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Kiểm tra tận nơi bằng QR"
-                        android:textStyle="bold"
-                        android:textColor="@color/white" />
+                <TextView
+                    android:id="@+id/tvInstallRate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="14sp"
+                    tools:text="88%" />
+            </LinearLayout>
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Quét mã QR trên máy quân nhân để xác nhận đúng người, đúng máy."
-                        android:textSize="12sp"
-                        android:textColor="@color/olive_100"
-                        android:layout_marginTop="2dp"
-                        android:layout_marginBottom="12dp" />
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/pbInstallRate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:max="100"
+                android:visibility="gone"
+                app:indicatorColor="@color/olive_700"
+                app:trackColor="@color/track_warm"
+                app:trackCornerRadius="4dp"
+                app:trackStopIndicatorSize="0dp"
+                app:trackThickness="7dp"
+                tools:progress="88"
+                tools:visibility="visible" />
 
-                    <Button
-                        android:id="@+id/btnScanQr"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Quét mã QR" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:layout_marginTop="10dp"
-                        android:gravity="center_vertical">
-
-                        <EditText
-                            android:id="@+id/etManualCode"
-                            android:layout_width="0dp"
-                            android:layout_height="40dp"
-                            android:layout_weight="1"
-                            android:hint="Hoặc nhập mã máy..."
-                            android:inputType="text"
-                            android:textColor="@color/white"
-                            android:textColorHint="@color/olive_100"
-                            android:backgroundTint="@color/olive_700" />
-
-                        <Button
-                            android:id="@+id/btnCheckManual"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
-                            android:text="Kiểm tra" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/cardQrResult"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:layout_marginTop="12dp"
-                        android:visibility="gone">
-
-                        <TextView
-                            android:id="@+id/tvQrResultTitle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:textStyle="bold"
-                            android:textColor="@color/white" />
-
-                        <TextView
-                            android:id="@+id/tvQrResultDetail"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:textSize="12sp"
-                            android:textColor="@color/olive_100"
-                            android:layout_marginTop="2dp" />
-
-                        <TextView
-                            android:id="@+id/tvFieldCheckStatus"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Chưa gửi ghi nhận kiểm tra"
-                            android:textSize="12sp"
-                            android:textColor="@color/olive_100"
-                            android:layout_marginTop="6dp" />
-                    </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 3 Tab lọc hồ sơ -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_segment_track"
                 android:orientation="horizontal"
-                android:layout_marginBottom="10dp">
-                <com.google.android.material.button.MaterialButton
+                android:padding="4dp">
+
+                <TextView
+                    android:id="@+id/tabNotInstalled"
+                    style="@style/ReviewTab"
+                    tools:text="Chưa cài (2)" />
+
+                <TextView
                     android:id="@+id/tabPending"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
-                    android:text="Chờ duyệt"
-                    android:textSize="12sp"
-                    app:backgroundTint="@color/olive_700"
-                    app:cornerRadius="8dp"/>
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/tabMismatch"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_weight="1"
-                    android:layout_marginHorizontal="2dp"
-                    android:text="Không khớp"
-                    android:textSize="12sp"
-                    app:cornerRadius="8dp"/>
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/tabApproved"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_weight="1"
-                    android:layout_marginStart="4dp"
-                    android:text="Đã duyệt"
-                    android:textSize="12sp"
-                    app:cornerRadius="8dp"/>
+                    style="@style/ReviewTab"
+                    tools:text="Chờ duyệt (1)" />
+
+                <TextView
+                    android:id="@+id/tabInactive"
+                    style="@style/ReviewTab"
+                    tools:text="Không chạy (1)" />
             </LinearLayout>
 
             <ProgressBar
@@ -198,23 +113,156 @@
                 android:layout_width="28dp"
                 android:layout_height="28dp"
                 android:layout_gravity="center"
-                android:visibility="gone"/>
+                android:layout_marginTop="12dp"
+                android:indeterminateTint="@color/olive_700"
+                android:visibility="gone" />
 
-            <LinearLayout
-                android:id="@+id/llListContainer"
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"/>
+                android:layout_marginTop="12dp"
+                app:cardBackgroundColor="@color/white"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/border_subtle"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:id="@+id/llListContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="14dp" />
+
+                <TextView
+                    android:id="@+id/tvEmptyList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:padding="24dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardScanQr"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                app:cardBackgroundColor="@color/olive_950"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="32dp">
+
+                    <ImageView
+                        android:layout_width="52dp"
+                        android:layout_height="52dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_qr_scan" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:gravity="center"
+                        android:text="@string/review_scan_hint"
+                        android:textColor="@color/olive_100"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
             <TextView
-                android:id="@+id/tvEmptyList"
+                android:id="@+id/tvManualCode"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:text="@string/review_manual_code"
+                android:textColor="@color/olive_700"
+                android:textSize="13sp" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardQrResult"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:padding="24dp"
-                android:gravity="center"
-                android:text="Không có mục nào"
-                android:textColor="@color/text_secondary"
-                android:visibility="gone"/>
+                android:accessibilityLiveRegion="polite"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/olive_100"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="14dp">
+
+                    <ImageView
+                        android:id="@+id/ivQrResult"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_check_circle"
+                        app:tint="@color/olive_700" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvQrResultTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/olive_700"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            tools:text="Khớp: Trần Đức Huy · DEV-000141" />
+
+                        <TextView
+                            android:id="@+id/tvQrResultDetail"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:textColor="@color/olive_700"
+                            android:textSize="12sp"
+                            tools:text="Oppo A79 · Bảo vệ bật đủ khung trước" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
     </ScrollView>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnRemind"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginBottom="16dp"
+        android:textColor="@color/olive_700"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:visibility="gone"
+        app:backgroundTint="@color/white"
+        app:cornerRadius="12dp"
+        app:strokeColor="@color/olive_700"
+        tools:text="Gửi nhắc cài đặt cho 2 người"
+        tools:visibility="visible" />
 </LinearLayout>

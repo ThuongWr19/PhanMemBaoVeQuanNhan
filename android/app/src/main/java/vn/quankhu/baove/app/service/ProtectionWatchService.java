@@ -69,7 +69,7 @@ public class ProtectionWatchService extends Service {
                 qrSig,
                 DeviceInfo.battery(this),
                 DeviceInfo.network(this),
-                "1.0.0",
+                vn.quankhu.baove.app.BuildConfig.VERSION_NAME,
                 Prefs.getBlocklistVersion(this),
                 Prefs.isVpnRunning(this) ? "ON" : "OFF",
                 AdminManager.isActive(this) ? "ON" : "OFF"

@@ -6,6 +6,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.net.VpnService;
 import android.os.Build;
@@ -17,6 +18,7 @@ import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
+import androidx.core.content.ContextCompat;
 
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -26,7 +28,8 @@ import java.net.InetAddress;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
-import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import retrofit2.Call;
@@ -34,15 +37,19 @@ import retrofit2.Callback;
 import retrofit2.Response;
 import vn.quankhu.baove.app.MainActivity;
 import vn.quankhu.baove.app.R;
+import vn.quankhu.baove.app.ShutdownReceiver;
 import vn.quankhu.baove.app.admin.AdminManager;
 import vn.quankhu.baove.app.api.ApiClient;
 import vn.quankhu.baove.app.api.dto.HeartbeatRequest;
 import vn.quankhu.baove.app.api.dto.HeartbeatResponse;
 import vn.quankhu.baove.app.data.AppDatabase;
+import vn.quankhu.baove.app.command.CommandHandler;
+import vn.quankhu.baove.app.data.BlockedDomain;
 import vn.quankhu.baove.app.data.BlockedDomainDao;
 import vn.quankhu.baove.app.data.EventQueue;
 import vn.quankhu.baove.app.rule.BlocklistFilter;
 import vn.quankhu.baove.app.rule.Rule2Min;
+import vn.quankhu.baove.app.util.BlockCategories;
 import vn.quankhu.baove.app.util.DeviceInfo;
 import vn.quankhu.baove.app.util.Prefs;
 
@@ -73,14 +80,24 @@ public class LocalVpnService extends VpnService {
     private final AtomicInteger blockedCount = new AtomicInteger(0);
     private final AtomicInteger totalQueries = new AtomicInteger(0);
 
-    private List<String> blocklistCache;
+    private Map<String, String> blocklistCache; // tên miền -> nhóm
     private long lastBlocklistRefresh = 0L;
     private static volatile boolean SERVICE_RUNNING = false;
 
+    private final ShutdownReceiver shutdownReceiver = new ShutdownReceiver();
     private final Handler heartbeatHandler = new Handler(Looper.getMainLooper());
     private final Runnable heartbeatRunnable = new Runnable() {
         @Override public void run() {
             if (!running) return;
+            if (!isWeekend()) {
+                // Hết khung theo lịch đã lưu: hỏi lại server phòng khi khung được gia hạn, rồi mới tắt.
+                vn.quankhu.baove.app.schedule.WeekendClock.sync(LocalVpnService.this, () -> {
+                    if (!running) return;
+                    if (isWeekend()) heartbeatHandler.postDelayed(this, HEARTBEAT_MS);
+                    else stopVpn();
+                });
+                return;
+            }
             sendHeartbeat();
             heartbeatHandler.postDelayed(this, HEARTBEAT_MS);
         }
@@ -100,6 +117,10 @@ public class LocalVpnService extends VpnService {
         // Khởi tạo Rule2Min có persist trạng thái
         Rule2Min.init(this);
         EventQueue.registerNetworkCallback(this);
+
+        // Từ Android 9, tín hiệu tắt nguồn chỉ tới receiver đăng ký lúc chạy, không tới manifest.
+        ContextCompat.registerReceiver(this, shutdownReceiver,
+                new IntentFilter(Intent.ACTION_SHUTDOWN), ContextCompat.RECEIVER_NOT_EXPORTED);
     }
 
     @Override
@@ -170,6 +191,7 @@ public class LocalVpnService extends VpnService {
     public void onDestroy() {
         stopVpn();
         SERVICE_RUNNING = false;
+        try { unregisterReceiver(shutdownReceiver); } catch (Exception ignored) {}
         super.onDestroy();
     }
 
@@ -318,16 +340,19 @@ public class LocalVpnService extends VpnService {
                 long now = System.currentTimeMillis();
                 if (blocklistCache == null || now - lastBlocklistRefresh > 60_000) {
                     try {
-                        blocklistCache = dao.getAllDomains();
+                        Map<String, String> fresh = new HashMap<>();
+                        for (BlockedDomain b : dao.getAll()) fresh.put(b.domain, b.category);
+                        blocklistCache = fresh;
                         lastBlocklistRefresh = now;
                     } catch (Exception e) {
-                        blocklistCache = Collections.emptyList();
+                        blocklistCache = Collections.emptyMap();
                     }
                 }
 
-                boolean blocked = BlocklistFilter.isBlocked(q.domain, blocklistCache);
+                String matched = BlocklistFilter.findMatch(q.domain, blocklistCache);
 
-                if (blocked) {
+                if (matched != null) {
+                    String category = blocklistCache.get(matched);
                     blockedCount.incrementAndGet();
                     Log.i(TAG, "BLOCKED " + q.domain);
 
@@ -339,7 +364,7 @@ public class LocalVpnService extends VpnService {
                                     "BLOCKED_VISIT",
                                     "RECORD",
                                     q.domain,
-                                    null,
+                                    BlockCategories.codeOrNull(category),
                                     violationDetail()
                             );
 
@@ -355,7 +380,7 @@ public class LocalVpnService extends VpnService {
                                     "DELIBERATE_ACCESS",
                                     "RED",
                                     q.domain,
-                                    null,
+                                    BlockCategories.codeOrNull(category),
                                     violationDetail()
                             );
 
@@ -373,7 +398,7 @@ public class LocalVpnService extends VpnService {
                                     "NAIVE_REPEAT_3",
                                     "YELLOW",
                                     q.domain,
-                                    null,
+                                    BlockCategories.codeOrNull(category),
                                     violationDetail()
                             );
 
@@ -388,7 +413,7 @@ public class LocalVpnService extends VpnService {
                             break;
                     }
 
-                    showBlockNotification(q.domain, "Web cấm");
+                    showBlockNotification(q.domain, BlockCategories.label(category));
 
                     byte[] response = DnsPacket.nxdomain(q);
                     byte[] replyIp = IpPacket.buildIpv4Udp(ip.dstIp, ip.srcIp, 53, srcPort, response);
@@ -462,7 +487,7 @@ public class LocalVpnService extends VpnService {
                 machineCode, qrSig,
                 DeviceInfo.battery(this),
                 DeviceInfo.network(this),
-                "1.0.0",
+                vn.quankhu.baove.app.BuildConfig.VERSION_NAME,
                 Prefs.getBlocklistVersion(this),
                 "ON",
                 AdminManager.isActive(this) ? "ON" : "OFF"
@@ -471,6 +496,11 @@ public class LocalVpnService extends VpnService {
             ApiClient.get(this).postHeartbeat(req).enqueue(new Callback<HeartbeatResponse>() {
                 @Override public void onResponse(Call<HeartbeatResponse> call, Response<HeartbeatResponse> res) {
                     Log.d(TAG, "heartbeat " + res.code());
+                    // Server xóa lệnh khỏi hàng đợi ngay khi trả về, bỏ qua ở đây là mất lệnh.
+                    if (!res.isSuccessful() || res.body() == null || res.body().commands == null) return;
+                    for (HeartbeatResponse.Command cmd : res.body().commands) {
+                        CommandHandler.handle(LocalVpnService.this, cmd.type, cmd.payload);
+                    }
                 }
                 @Override public void onFailure(Call<HeartbeatResponse> call, Throwable t) {
                     Log.w(TAG, "heartbeat fail " + t.getMessage());

@@ -84,6 +84,16 @@ public class AppVersionService {
         }
     }
 
+    /** Đường dẫn file APK đã lưu; chặn tên file trỏ ra ngoài thư mục. */
+    public Path resolveApk(String filename) {
+        Path dir = Paths.get(apkDir).toAbsolutePath().normalize();
+        Path file = dir.resolve(filename).normalize();
+        if (!file.startsWith(dir)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy file");
+        }
+        return file;
+    }
+
     /** Tính SHA-256 khớp cột checksum_sha256 (NOT NULL). */
     private String computeSha256(MultipartFile file) {
         try {
