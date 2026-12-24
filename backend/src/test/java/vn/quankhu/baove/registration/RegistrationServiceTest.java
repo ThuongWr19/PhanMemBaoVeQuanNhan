@@ -6,11 +6,11 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 import vn.quankhu.baove.audit.AuditService;
@@ -22,6 +22,9 @@ import vn.quankhu.baove.registration.dto.RegisterResponse;
 import vn.quankhu.baove.regulation.Regulation;
 import vn.quankhu.baove.regulation.RegulationAcceptanceRepository;
 import vn.quankhu.baove.regulation.RegulationRepository;
+import vn.quankhu.baove.roster.RosterEntry;
+import vn.quankhu.baove.roster.RosterEntryRepository;
+import vn.quankhu.baove.roster.RosterMatchService;
 import vn.quankhu.baove.soldier.Soldier;
 import vn.quankhu.baove.soldier.SoldierRepository;
 import vn.quankhu.baove.unit.Unit;
@@ -47,7 +50,9 @@ class RegistrationServiceTest {
     @Mock private RegulationRepository regulationRepo;
     @Mock private RegulationAcceptanceRepository acceptanceRepo;
 
-    @InjectMocks
+    @Mock private RosterEntryRepository rosterRepo;
+    @Mock private JdbcTemplate jdbc;
+
     private RegistrationService service;
 
     private Unit unit;
@@ -60,6 +65,8 @@ class RegistrationServiceTest {
             @Override public String getPath() { return "1.1.1.1"; }
             
         };
+        service = new RegistrationService(soldierRepo, deviceRepo, registrationRepo, unitRepo, officerRepo,
+                auditService, regulationRepo, acceptanceRepo, new RosterMatchService(rosterRepo, jdbc));
         ReflectionTestUtils.setField(service, "machineCodeSecret", "test-secret-key");
     }
 
@@ -267,6 +274,72 @@ class RegistrationServiceTest {
                         ResponseStatusException rse = (ResponseStatusException) ex;
                         assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
                     });
+        }
+    }
+
+    @Nested
+    @DisplayName("register() khi đã nhập quân số Excel")
+    class RosterTests {
+
+        @BeforeEach
+        void setUpRoster() {
+            RosterEntry e = new RosterEntry();
+            e.serviceNumber = "QN500";
+            e.fullName = "Lê Văn Cường";
+            e.birthDate = java.time.LocalDate.of(2001, 2, 3);
+            e.unitId = 5L;
+            when(rosterRepo.countByActiveTrue()).thenReturn(1L);
+            when(rosterRepo.findByServiceNumberAndActiveTrue("QN500")).thenReturn(Optional.of(e));
+            when(regulationRepo.findByVersionAndActiveTrue("v1.0")).thenReturn(Optional.of(new Regulation()));
+            when(soldierRepo.save(any())).thenAnswer(inv -> {
+                Soldier s = inv.getArgument(0);
+                s.setId(99L);
+                return s;
+            });
+            when(deviceRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            when(registrationRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        }
+
+        private RegisterRequest req(String name, String number, String birth) {
+            return new RegisterRequest(name, number, birth, null, null, 4L, null,
+                    "Samsung", "A54", "14", "a", "123456789012345", "1.0.0", null, "v1.0");
+        }
+
+        @Test
+        @DisplayName("Có trong file Excel, chưa từng đăng ký: khớp và lấy thông tin theo quân số")
+        void matchesNewSoldierFromRoster() {
+            RegisterResponse r = service.register(req("Lê Văn Cường", " qn500 ", "2001-02-03"));
+
+            assertThat(r.status()).isEqualTo("PENDING");
+            assertThat(r.rosterMatch()).isTrue();
+            verify(jdbc).update(contains("UPDATE soldiers"), eq(99L));
+
+            ArgumentCaptor<Registration> saved = ArgumentCaptor.forClass(Registration.class);
+            verify(registrationRepo).save(saved.capture());
+            assertThat(saved.getValue().getDeclaredFullName()).isEqualTo("Lê Văn Cường");
+            assertThat(saved.getValue().getDeclaredBirthDate()).isEqualTo("2001-02-03");
+        }
+
+        @Test
+        @DisplayName("Sai ngày sinh: không khớp, không ghi đè thông tin, không lộ quân số cho người đăng ký")
+        void mismatchDoesNotLeakRoster() {
+            RegisterResponse r = service.register(req("Lê Văn Cường", "QN500", "1999-09-09"));
+
+            assertThat(r.status()).isEqualTo("ROSTER_MISMATCH");
+            assertThat(r.message()).doesNotContain("2001");
+            verifyNoInteractions(jdbc);
+        }
+
+        @Test
+        @DisplayName("Từng tự khai trước đó nhưng không có trong file: vẫn không khớp")
+        void selfDeclaredSoldierIsNotRoster() {
+            Soldier s = new Soldier();
+            s.setId(7L);
+            s.setServiceNumber("QN777");
+            s.setFullName("Người Lạ");
+            when(soldierRepo.findByServiceNumber("QN777")).thenReturn(Optional.of(s));
+
+            assertThat(service.register(req("Người Lạ", "QN777", "2000-01-01")).rosterMatch()).isFalse();
         }
     }
 

@@ -285,8 +285,8 @@ public class OnboardingActivity extends AppCompatActivity {
                 Toast.makeText(this, "Vui lòng chụp ảnh chân dung tại chỗ", Toast.LENGTH_SHORT).show();
                 return;
             }
-            if (text(etFullName).isEmpty() || text(etServiceNumber).isEmpty()) {
-                Toast.makeText(this, "Vui lòng nhập đầy đủ Họ tên và Số hiệu", Toast.LENGTH_SHORT).show();
+            if (text(etFullName).isEmpty() || text(etServiceNumber).isEmpty() || text(etBirthDate).isEmpty()) {
+                Toast.makeText(this, "Vui lòng nhập đầy đủ Họ tên, Số hiệu và Ngày sinh", Toast.LENGTH_SHORT).show();
                 return;
             }
             if (units.isEmpty() || spUnit.getSelectedItemPosition() < 0) {

@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import java.time.Instant;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "registrations")
@@ -25,6 +26,13 @@ public class Registration {
 
     @Column(name = "roster_mismatch_note", length = 500)
     private String rosterMismatchNote;
+
+    // Thông tin người đăng ký tự khai, giữ lại để đối chiếu khi quân số thay đổi
+    @Column(name = "declared_full_name")
+    private String declaredFullName;
+
+    @Column(name = "declared_birth_date")
+    private LocalDate declaredBirthDate;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
@@ -59,6 +67,10 @@ public class Registration {
     public void setRosterMatch(boolean rosterMatch) { this.rosterMatch = rosterMatch; }
     public String getRosterMismatchNote() { return rosterMismatchNote; }
     public void setRosterMismatchNote(String v) { this.rosterMismatchNote = v; }
+    public String getDeclaredFullName() { return declaredFullName; }
+    public void setDeclaredFullName(String v) { this.declaredFullName = v; }
+    public LocalDate getDeclaredBirthDate() { return declaredBirthDate; }
+    public void setDeclaredBirthDate(LocalDate v) { this.declaredBirthDate = v; }
     public RegistrationStatus getStatus() { return status; }
     public void setStatus(RegistrationStatus status) { this.status = status; }
     public String getRejectReason() { return rejectReason; }

@@ -36,6 +36,7 @@ public class RosterImportService {
     private final OfficerUnitAccessService unitAccess;
     private final JdbcTemplate jdbc;
     private final AuditService auditService;
+    private final RosterMatchService rosterMatchService;
 
     public RosterImportService(RosterImportRepository importRepo,
                                RosterImportRowRepository rowRepo,
@@ -43,7 +44,8 @@ public class RosterImportService {
                                UnitRepository unitRepo,
                                OfficerUnitAccessService unitAccess,
                                JdbcTemplate jdbc,
-                               AuditService auditService) {
+                               AuditService auditService,
+                               RosterMatchService rosterMatchService) {
         this.importRepo = importRepo;
         this.rowRepo = rowRepo;
         this.entryRepo = entryRepo;
@@ -51,6 +53,7 @@ public class RosterImportService {
         this.unitAccess = unitAccess;
         this.jdbc = jdbc;
         this.auditService = auditService;
+        this.rosterMatchService = rosterMatchService;
     }
 
     // ============================ UPLOAD ============================
@@ -118,7 +121,7 @@ public class RosterImportService {
 
                 RosterImportRow row = new RosterImportRow();
                 row.rowNo = i + 1;
-                row.serviceNumber = trimUpper(serviceNumber);
+                row.serviceNumber = RosterMatchService.normalizeServiceNumber(serviceNumber);
                 row.fullName = trim(fullName);
                 row.birthDateRaw = trim(birthRaw);
                 row.rank = trim(rank);
@@ -225,11 +228,10 @@ public class RosterImportService {
         }
 
         // 2) Đánh dấu người không còn trong file
-        List<String> numbers = rows.stream().map(r -> r.serviceNumber).toList();
-        if (!numbers.isEmpty()) {
-            String ph = String.join(",", Collections.nCopies(numbers.size(), "?"));
+        if (!ch.removedNumbers.isEmpty()) {
+            String ph = String.join(",", Collections.nCopies(ch.removedNumbers.size(), "?"));
             jdbc.update("UPDATE roster_entries SET active = FALSE, updated_at = now() "
-                    + "WHERE active = TRUE AND service_number NOT IN (" + ph + ")", numbers.toArray());
+                    + "WHERE active = TRUE AND service_number IN (" + ph + ")", ch.removedNumbers.toArray());
         }
 
         // 3) Ghi biến động + đồng bộ đơn vị cho người đã đăng ký
@@ -246,6 +248,9 @@ public class RosterImportService {
         for (String removed : ch.removedNumbers) {
             insertChange(importId, removed, "REMOVED", ch.oldUnitByNumber.get(removed), null);
         }
+
+        // 4) Hồ sơ đang chờ được đối chiếu lại theo quân số mới
+        rosterMatchService.recheckOpenRegistrations();
 
         imp.status = "CONFIRMED";
         imp.newCount = ch.newCount;
@@ -299,9 +304,11 @@ public class RosterImportService {
         ch.oldUnitByNumber.putAll(current);
 
         Set<String> inFile = new HashSet<>();
+        Set<Long> unitsInFile = new HashSet<>();
         for (RosterImportRow r : rows) {
             if (r.error != null || r.serviceNumber == null) continue;
             inFile.add(r.serviceNumber);
+            unitsInFile.add(r.unitId);
 
             if (!current.containsKey(r.serviceNumber)) {
                 ch.newCount++;
@@ -310,10 +317,12 @@ public class RosterImportService {
             }
         }
 
-        for (String number : current.keySet()) {
-            if (!inFile.contains(number)) {
+        // Chỉ coi là rời quân số khi đơn vị của người đó có mặt trong file:
+        // file của một đại đội không nói gì về quân số đại đội khác.
+        for (Map.Entry<String, Long> e : current.entrySet()) {
+            if (!inFile.contains(e.getKey()) && unitsInFile.contains(e.getValue())) {
                 ch.removedCount++;
-                ch.removedNumbers.add(number);
+                ch.removedNumbers.add(e.getKey());
             }
         }
         return ch;
@@ -434,5 +443,4 @@ public class RosterImportService {
 
     private static boolean isBlank(String s) { return s == null || s.isBlank(); }
     private static String trim(String s) { return s == null ? null : s.trim(); }
-    private static String trimUpper(String s) { return s == null ? null : s.trim().toUpperCase(Locale.ROOT); }
 }

@@ -6,12 +6,12 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -39,6 +39,8 @@ import vn.quankhu.baove.regulation.Regulation;
 import vn.quankhu.baove.regulation.RegulationAcceptance;
 import vn.quankhu.baove.regulation.RegulationAcceptanceRepository;
 import vn.quankhu.baove.regulation.RegulationRepository;
+import vn.quankhu.baove.roster.RosterEntry;
+import vn.quankhu.baove.roster.RosterMatchService;
 import vn.quankhu.baove.soldier.Soldier;
 import vn.quankhu.baove.soldier.SoldierRepository;
 import vn.quankhu.baove.unit.Unit;
@@ -57,6 +59,7 @@ public class RegistrationService {
     private final AuditService auditService;
     private final RegulationRepository regulationRepo;
     private final RegulationAcceptanceRepository acceptanceRepo;
+    private final RosterMatchService rosterMatchService;
 
     @Value("${app.device.machine-code-secret}")
     private String machineCodeSecret;
@@ -64,7 +67,7 @@ public class RegistrationService {
     @Value("${app.upload.dir:uploads}")
     private String uploadDir;
 
-    public RegistrationService(SoldierRepository soldierRepo, DeviceRepository deviceRepo, RegistrationRepository registrationRepo, UnitRepository unitRepository, OfficerRepository officerRepo, AuditService auditService, RegulationRepository regulationRepo, RegulationAcceptanceRepository regulationAcceptanceRepo){
+    public RegistrationService(SoldierRepository soldierRepo, DeviceRepository deviceRepo, RegistrationRepository registrationRepo, UnitRepository unitRepository, OfficerRepository officerRepo, AuditService auditService, RegulationRepository regulationRepo, RegulationAcceptanceRepository regulationAcceptanceRepo, RosterMatchService rosterMatchService){
         this.soldierRepo = soldierRepo;
         this.deviceRepo = deviceRepo;
         this.registrationRepo = registrationRepo;
@@ -73,6 +76,7 @@ public class RegistrationService {
         this.auditService = auditService;
         this.regulationRepo = regulationRepo;
         this.acceptanceRepo = regulationAcceptanceRepo;
+        this.rosterMatchService = rosterMatchService;
     }
 
     @Transactional
@@ -88,60 +92,40 @@ public class RegistrationService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Phiên bản quy chế '" + req.rulesVersion() + "' không tồn tại hoặc đã ngừng hiệu lực"));
 
-        Optional<Soldier> found = soldierRepo.findByServiceNumber(req.serviceNumber());
-        boolean rosterMatch = false;
-        String mismatchNote = null;
-        Soldier soldier = null;
+        String serviceNumber = RosterMatchService.normalizeServiceNumber(req.serviceNumber());
+        LocalDate birthDate = parseBirthDate(req.birthDate());
+        Soldier soldier = soldierRepo.findByServiceNumber(serviceNumber).orElse(null);
 
-        if(found.isEmpty())
-            mismatchNote = "Số hiệu '" + req.serviceNumber() + "' không có trong quân số";
-        else{
-            soldier = found.get();
-            
-            // So sánh họ tên đã chuẩn hóa (bỏ dấu)
-            String dbNameNormalized = normalizeName(soldier.getFullName());
-            String inputNameNormalized = normalizeName(req.fullName());
-            boolean nameOk = !dbNameNormalized.isEmpty() 
-                    && dbNameNormalized.equals(inputNameNormalized);
-            
-            // So sánh ngày sinh linh hoạt (chấp nhận nhiều format)
-            boolean dobOk = true;
-            if (req.birthDate() != null && !req.birthDate().isBlank() 
-                    && soldier.getBirthDate() != null) {
-                dobOk = isSameBirthDate(soldier.getBirthDate(), req.birthDate());
-            }
-            
-            if(nameOk && dobOk) {
-                rosterMatch = true;
-                log.info("[REGISTER] Roster match OK: input='{}' vs db='{}', dob='{}' vs '{}'",
-                        req.fullName(), soldier.getFullName(),
-                        req.birthDate(), soldier.getBirthDate());
-            } else {
-                mismatchNote = "Thông tin không khớp quân số"
-                        + (nameOk ? "" : " (Họ tên)")
-                        + (dobOk ? "" : " (Ngày sinh)");
-                log.warn("[REGISTER] Roster mismatch: nameOk={}, dobOk={}, input='{}|{}', db='{}|{}'",
-                        nameOk, dobOk,
-                        req.fullName(), req.birthDate(),
-                        soldier.getFullName(), soldier.getBirthDate());
-            }
+        // Đã nhập file quân số thì file là căn cứ duy nhất. Bảng soldiers chứa cả người tự khai
+        // khi đăng ký nên chỉ dùng tạm khi chưa có file nào.
+        boolean hasRoster = rosterMatchService.hasRoster();
+        String mismatchNote;
+        if (hasRoster) {
+            RosterEntry entry = rosterMatchService.find(serviceNumber).orElse(null);
+            mismatchNote = entry == null
+                    ? RosterMatchService.notInRoster(serviceNumber)
+                    : RosterMatchService.mismatchNote(entry.fullName, entry.birthDate, req.fullName(), birthDate);
+        } else if (soldier == null) {
+            mismatchNote = RosterMatchService.notInRoster(serviceNumber);
+        } else {
+            mismatchNote = RosterMatchService.mismatchNote(
+                    soldier.getFullName(), soldier.getBirthDate(), req.fullName(), birthDate);
         }
+        boolean rosterMatch = mismatchNote == null;
 
-        if(found.isEmpty()){
+        if (soldier == null) {
             soldier = new Soldier();
-            soldier.setFullName(req.fullName());
-            soldier.setServiceNumber(req.serviceNumber());
-            if(req.birthDate() != null){
-                try {
-                    soldier.setBirthDate(LocalDate.parse(req.birthDate()));
-                } catch (DateTimeParseException ignored) {
-                }
-            }
+            soldier.setFullName(req.fullName().trim());
+            soldier.setServiceNumber(serviceNumber);
+            soldier.setBirthDate(birthDate);
             soldier.setRank(req.rank());
             soldier.setPosition(req.position());
             soldier.setUnitId(req.unitId());
             soldier.setPhone(req.phone());
             soldier = soldierRepo.save(soldier);
+        }
+        if (hasRoster && rosterMatch) {
+            rosterMatchService.syncSoldier(soldier.getId());
         }
 
         String machineCode = UUID.randomUUID().toString();
@@ -172,6 +156,8 @@ public class RegistrationService {
         reg.setPhotoUrl(photoUrl);
         reg.setRosterMatch(rosterMatch);
         reg.setRosterMismatchNote(mismatchNote);
+        reg.setDeclaredFullName(req.fullName().trim());
+        reg.setDeclaredBirthDate(birthDate);
         reg.setStatus(rosterMatch ? RegistrationStatus.PENDING : RegistrationStatus.ROSTER_MISMATCH);
         reg = registrationRepo.save(reg);
 
@@ -298,6 +284,8 @@ public class RegistrationService {
     private void validate(RegisterRequest req) {
         if (req.fullName() == null || req.fullName().isBlank())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu họ tên");
+        if (req.fullName().trim().length() > 255)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Họ tên quá dài");
         if (req.serviceNumber() == null || req.serviceNumber().isBlank())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu số hiệu");
         if (req.unitId() == null)
@@ -358,40 +346,22 @@ public class RegistrationService {
         return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
     }
 
-    private static String normalizeName(String s) {
-        if (s == null) return "";
-        // NFD: tách ký tự gốc và dấu ra riêng
-        String normalized = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD);
-        // Xóa tất cả ký tự thuộc nhóm MARK (dấu)
-        normalized = normalized.replaceAll("\\p{M}", "");
-        // Thay đ/Đ thành d/D (vì NFD không tách được đ)
-        normalized = normalized.replace('đ', 'd').replace('Đ', 'D');
-        return normalized.trim().toLowerCase();
-    }
+    private static final List<DateTimeFormatter> BIRTH_FORMATS = List.of(
+            DateTimeFormatter.ISO_LOCAL_DATE,  // yyyy-MM-dd
+            DateTimeFormatter.ofPattern("d/M/yyyy"),
+            DateTimeFormatter.ofPattern("yyyy/M/d"),
+            DateTimeFormatter.ofPattern("d-M-yyyy"));
 
-    private static boolean isSameBirthDate(java.time.LocalDate dbDate, String inputDate) {
-        if (dbDate == null || inputDate == null || inputDate.isBlank()) return false;
-        
-        String trimmed = inputDate.trim();
-        
-        // Thử parse theo các format phổ biến
-        java.time.format.DateTimeFormatter[] formats = {
-            java.time.format.DateTimeFormatter.ISO_LOCAL_DATE,  // yyyy-MM-dd
-            java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"),
-            java.time.format.DateTimeFormatter.ofPattern("d/M/yyyy"),
-            java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd"),
-            java.time.format.DateTimeFormatter.ofPattern("dd-MM-yyyy"),
-        };
-        
-        for (java.time.format.DateTimeFormatter fmt : formats) {
+    /** @return null nếu bỏ trống hoặc không đọc được */
+    private static LocalDate parseBirthDate(String s) {
+        if (s == null || s.isBlank()) return null;
+        for (DateTimeFormatter f : BIRTH_FORMATS) {
             try {
-                java.time.LocalDate parsed = java.time.LocalDate.parse(trimmed, fmt);
-                if (parsed.equals(dbDate)) return true;
-            } catch (Exception ignored) {
-                // Thử format tiếp theo
+                return LocalDate.parse(s.trim(), f);
+            } catch (DateTimeParseException ignored) {
+                // thử định dạng tiếp theo
             }
         }
-        return false;
+        return null;
     }
-
 }
