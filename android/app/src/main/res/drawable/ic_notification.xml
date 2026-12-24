@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icon thông báo: Android chỉ dùng phần hình, tự tô màu -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="56"
+    android:viewportHeight="56">
+    <group android:translateX="-26" android:translateY="-26">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+            android:pathData="M54,27.6C60,31.68 67.2,33.6 73.44,34.08Q75.12,34.2 75.12,36V52.8C75.12,65.4 66.6,74.4 54,80.4C41.4,74.4 32.88,65.4 32.88,52.8V36Q32.88,34.2 34.56,34.08C40.8,33.6 48,31.68 54,27.6ZM54,37.1L57.41,46.91L67.79,47.12L59.52,53.39L62.52,63.33L54,57.4L45.48,63.33L48.48,53.39L40.21,47.12L50.59,46.91Z" />
+    </group>
+</vector>

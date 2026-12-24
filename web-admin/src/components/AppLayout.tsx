@@ -70,6 +70,7 @@ export default function AppLayout() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
               </svg>
             </button>
+            <img src="/logo.svg" alt="" className="hidden sm:block w-8 h-8" />
             <span className="font-bold text-white tracking-tight text-lg">
               BẢO VỆ QUÂN NHÂN
             </span>

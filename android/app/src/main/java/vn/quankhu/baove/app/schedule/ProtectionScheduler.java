@@ -82,7 +82,7 @@ public final class ProtectionScheduler {
         PendingIntent pi = PendingIntent.getActivity(ctx, 21, new Intent(ctx, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         nm.notify(NOTIFICATION_ID, new NotificationCompat.Builder(ctx, CHANNEL)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Bảo vệ chưa bật")
                 .setContentText("Đang trong khung cuối tuần. Chạm để bật bảo vệ.")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)

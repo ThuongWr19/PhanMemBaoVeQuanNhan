@@ -554,7 +554,7 @@ public class LocalVpnService extends VpnService {
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle("Bảo vệ quân nhân")
                 .setContentText(contentText)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentIntent(pi)
                 .setOngoing(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -578,7 +578,7 @@ public class LocalVpnService extends VpnService {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, "block_alert_channel")
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("TRUY CẬP BỊ CHẶN: " + domain)
                 .setContentText("Nếu tiếp tục vào trang cấm trong 2 phút, hệ thống sẽ báo cán bộ!")
                 .setStyle(new NotificationCompat.BigTextStyle()

@@ -123,7 +123,7 @@ public class ProtectionWatchService extends Service {
         return new NotificationCompat.Builder(this, "protection_watch")
                 .setContentTitle("Bảo vệ quân nhân")
                 .setContentText("Đang giám sát trong khung cuối tuần")
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setOngoing(true)
                 .build();
     }

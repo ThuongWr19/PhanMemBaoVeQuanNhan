@@ -48,15 +48,11 @@
             android:gravity="center_horizontal"
             android:padding="24dp">
 
-            <TextView
+            <ImageView
                 android:layout_width="72dp"
                 android:layout_height="72dp"
-                android:gravity="center"
-                android:text="BV"
-                android:textSize="22sp"
-                android:textStyle="bold"
-                android:textColor="@color/olive_700"
-                android:background="@drawable/bg_circle_olive"/>
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_logo"/>
 
             <TextView
                 android:layout_width="wrap_content"

@@ -58,9 +58,7 @@ export default function Login() {
       <div className="w-full max-w-sm">
         {/* Logo Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-olive-700 rounded-full mb-4">
-            <span className="text-white text-2xl font-bold">BV</span>
-          </div>
+          <img src="/logo.svg" alt="" className="w-16 h-16 mx-auto mb-4" />
           <div className="text-2xl font-bold text-olive-950 mb-1">BẢO VỆ QUÂN NHÂN</div>
           <div className="text-sm text-text-secondary">Hệ thống quản trị cán bộ</div>
         </div>

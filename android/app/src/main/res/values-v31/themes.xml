@@ -1,0 +1,6 @@
+<resources>
+    <!-- Android 12+ tự hiện logo khi mở app; đặt nền trùng màu nền trong app -->
+    <style name="Theme.PhanMemBaoVeQuanNhan" parent="Base.Theme.PhanMemBaoVeQuanNhan">
+        <item name="android:windowSplashScreenBackground">@color/bg_warm</item>
+    </style>
+</resources>
